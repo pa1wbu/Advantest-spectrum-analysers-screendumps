@@ -1,6 +1,6 @@
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.29 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.30 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -12,6 +12,14 @@ Reads the analyzer settings and trace A and/or B (701 points, binary; R3272:
 1001 or 501 points) and renders an analyzer-style PNG (optionally also a
 CSV with --csv).
 
+CSV and redraw: since 0.9.30 the CSV also holds every setting the script read
+from the analyzer, as one JSON comment line ("# settings: {...}") between the
+version line and the column names. "--from-csv FILE" redraws such a capture
+with the current drawing code, without GPIB. CSVs from older versions have
+no settings line; for those only what the trace columns allow is redrawn
+(span, REF and dB/div, worked out from the raw values); the marker, RBW/VBW/
+SWP, ATT, trace modes and measurement results were never recorded.
+
 Usage examples:
   python advantest_screen_dump.py 27                 all non-blank traces, as they are
   python advantest_screen_dump.py 27 --single        take one fresh sweep first
@@ -19,6 +27,8 @@ Usage examples:
   (BLANK traces are always left out unless --keep-blank is given)
   python advantest_screen_dump.py 27 --title "PI6ANH 2387 MHz output"
   python advantest_screen_dump.py 22 -m U3641        force the model
+  python advantest_screen_dump.py --from-csv U3641_20261208_144012.csv
+                                                     redraw an earlier capture, no GPIB
 
 Model (trace scale) selection, first match wins:
   --model  >  trace length (1001/501 points: R3272)  >  TYPE? "R3272"
@@ -109,7 +119,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.29"
+__version__ = "0.9.30"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -117,6 +127,7 @@ CALLSIGN = "PA1WBU"
 
 import argparse
 import csv
+import json
 import re
 import struct
 import sys
@@ -764,10 +775,13 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
         s["acp"] = check_acp(s, levels, start, stop)
     ndiv = s["ndiv"]
 
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
     if write_csv:
         with open(base + ".csv", "w", newline="") as f:
             f.write(f"# {SCRIPT} {__version__}, {s.get('model_label', '?')} "
-                    f"({s.get('how', '?')}), {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                    f"({s.get('how', '?')}), {s.get('captured', now)}\n")
+            # everything read from the analyzer, so --from-csv can redraw it
+            f.write("# settings: " + json.dumps(s, default=str, separators=(",", ":")) + "\n")
             w = csv.writer(f)
             hdr = ["freq_Hz"]
             for t in data:
@@ -831,7 +845,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                  family="sans-serif", fontsize=11)
     fig.text(GRID_L, yf(0.735), f"REF {ref:.1f} dBm", **mono)
     fig.text(GRID_L, yf(0.945), f"{dbdiv:g} dB/", **mono)
-    if s["att"] is not None:
+    if s.get("att") is not None:
         fig.text(0.36, yf(0.735), f"ATT {s['att']:.0f} dB", **mono)
     if title:
         fig.text(0.36, yf(0.945), title, **mono)
@@ -842,20 +856,22 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     else:
         fig.text(GRID_L, yf(ax_bot + 0.42), f"CENTER {fmt_freq(s['cf'])}", **mono)
         fig.text(GRID_R, yf(ax_bot + 0.42), f"SPAN {fmt_freq(s['span'])}", ha="right", **mono)
-    fig.text(GRID_L, yf(ax_bot + 0.63),
-             f"RBW {fmt_freq(s['rbw'])}   VBW {fmt_freq(s['vbw'])}   "
-             f"SWP {fmt_time(s['swp'])}", **{**mono, "fontsize": 9})
+    if any(s.get(k) is not None for k in ("rbw", "vbw", "swp")):   # unknown in old CSVs
+        fig.text(GRID_L, yf(ax_bot + 0.63),
+                 f"RBW {fmt_freq(s.get('rbw'))}   VBW {fmt_freq(s.get('vbw'))}   "
+                 f"SWP {fmt_time(s.get('swp'))}", **{**mono, "fontsize": 9})
     # status of the plotted traces, top right, like the analyzer's "A_write"
     renderer = fig.canvas.get_renderer()
     x = GRID_R                       # right-aligned against the grid's right edge
     for t in "BA":
         if t not in data:            # blank (not plotted) traces are not listed
             continue
-        txt = fig.text(x, yf(0.735), f"{t}_{s['modes'][t]}", ha="right",
+        mode = s.get("modes", {}).get(t)
+        txt = fig.text(x, yf(0.735), f"{t}_{mode}" if mode else t, ha="right",
                        **{**mono, "color": COLOURS[t]})
         x -= txt.get_window_extent(renderer).width / fig.bbox.width + 0.02
 
-    if s["marker"] and None not in s["marker"][:2] and stop > start:
+    if s.get("marker") and None not in s["marker"][:2] and stop > start:
         mf, ml, mode = s["marker"]
         t = list(data)[0]
         acp = s.get("acp")
@@ -945,7 +961,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
         ax.text(0.015, 0.95, "POWER AVG" + (f"\n # {avg}" if avg else ""),
                 transform=ax.transAxes, va="top", **{**mono, "fontsize": 10})
     # date/time top right, on the baseline of "Advantest"
-    fig.text(GRID_R, yf(0.245), time.strftime("%Y-%m-%d %H:%M"), ha="right",
+    fig.text(GRID_R, yf(0.245), s.get("captured", now)[:16], ha="right",
              **{**mono, "color": grid})
     foot = f"V {__version__}" + (f"  ·  {callsign}" if callsign else "")
     fig.text(GRID_R, 0.005, foot, ha="right", color=grid, family="monospace", fontsize=8)
@@ -971,11 +987,88 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     plt.close(fig)
 
 
+# ---------------------------------------------------------------- redraw from CSV
+
+def _old_csv_settings(model, freqs, data, levels):
+    """CSVs written before 0.9.30 hold no settings. Rebuild what the trace
+    columns allow: span from the frequencies, and REF and dB/div from the
+    raw value -> dBm relation (dBm = ref - (full - raw) * k). Marker,
+    RBW/VBW/SWP, ATT, trace modes and measurement results were never
+    recorded and stay empty."""
+    t = next(iter(data))
+    xs, ys = data[t], levels[t]
+    n = len(xs)
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    k = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx if sxx else 0
+    s = {"model": model, "start": freqs[0], "stop": freqs[-1],
+         "cf": (freqs[0] + freqs[-1]) / 2, "span": freqs[-1] - freqs[0],
+         "tpf": model == "U3641" and max(max(v) for v in data.values()) > 340,
+         "modes": {}, "marker": None, "att": None, "rbw": None, "vbw": None,
+         "swp": None}
+    m = MODELS[model]
+    full, bot = m["full"](s), m.get("bot", 0)
+    best = None
+    for dbdiv in (10.0, 5.0, 2.0, 1.0):     # which scale fits the slope best?
+        for dv in (0, 1, None):
+            s.update(dbdiv=dbdiv, dv=dv)
+            ndiv = m["ndiv"](s)
+            err = abs(dbdiv * ndiv / (full - bot) - k)
+            if best is None or err < best[0]:
+                best = (err, dbdiv, dv, ndiv)
+    _, s["dbdiv"], s["dv"], s["ndiv"] = best
+    s["ref"] = round(my + (full - mx) * k, 1) + 0.0   # no "-0.0"
+    return s
+
+
+def load_csv(path):
+    """Read a CSV written with --csv: header line, settings line (0.9.30+),
+    column names, then freq_Hz, <t>_dBm, <t>_raw per point. Returns
+    (s, data, reduced) - reduced is True for an old CSV without settings."""
+    head, settings = "", None
+    with open(path, newline="") as f:
+        lines = f.read().splitlines()
+    rows = []
+    for ln in lines:
+        if ln.startswith("# settings: "):
+            settings = json.loads(ln[len("# settings: "):])
+        elif ln.startswith("#"):
+            head = head or ln
+        elif ln.strip():
+            rows.append(ln)
+    rd = list(csv.reader(rows))
+    cols, body = rd[0], rd[1:]
+    if "raw" in cols and "level_dBm" in cols:          # very first versions
+        cols = ["freq_Hz" if c == "freq_Hz" else "A_raw" if c == "raw" else "A_dBm"
+                for c in cols]
+    traces = [c[:-4] for c in cols if c.endswith("_raw")]
+    if not traces or not body:
+        sys.exit(f"{path}: no trace data found")
+    freqs = [float(r[0]) for r in body]
+    data = {t: [int(float(r[cols.index(t + "_raw")])) for r in body] for t in traces}
+    levels = {t: [float(r[cols.index(t + "_dBm")]) for r in body] for t in traces}
+    if settings:
+        return settings, data, False
+    # old CSV: "# advantest_screen_dump.py 0.9.26, R3272 (how), 2026-12-11 16:21:18"
+    m = re.match(r"#\s*\S+\s+\S+,\s*(.+?)\s*\((.*)\),\s*(.+)$", head)
+    label, how, when = (m.group(1), m.group(2), m.group(3)) if m else ("R3261", "?", None)
+    model = next((x for x in MODELS if x in label), "R3261")
+    s = _old_csv_settings(model, freqs, data, levels)
+    s.update(model_label=label, how=how)
+    if when:
+        s["captured"] = when
+    return s, data, True
+
+
+
 def main():
     p = argparse.ArgumentParser(
         description=f"Advantest R3261/R3361/U3641/R3272 screen capture over GPIB ({__version__})")
     p.add_argument("--version", action="version", version=f"{SCRIPT} {__version__}")
-    p.add_argument("address", type=int, help="analyzer GPIB address")
+    p.add_argument("address", type=int, nargs="?",
+                   help="analyzer GPIB address (not needed with --from-csv)")
+    p.add_argument("--from-csv", metavar="FILE",
+                   help="no GPIB: redraw a capture from a CSV written with --csv")
     p.add_argument("-r", "--resource", default=None,
                    help="full VISA resource name instead of GPIB0::<address>::INSTR "
                         "(other board, other adapter); address is still used for "
@@ -1000,6 +1093,23 @@ def main():
                    help="also plot traces that are set to BLANK")
     a = p.parse_args()
 
+    if a.from_csv:
+        if a.csv:
+            sys.exit("--csv cannot be combined with --from-csv")
+        s, data, reduced = load_csv(a.from_csv)
+        if a.model:
+            s["model"] = s["model_label"] = a.model
+        s.setdefault("ndiv", MODELS[s["model"]]["ndiv"](s))
+        base = a.out or re.sub(r"\.csv$", "", a.from_csv, flags=re.I)
+        render(s, data, base, a.title, not a.no_brand, False, a.call)
+        note = ("  (old CSV without settings: marker, RBW/VBW/SWP, ATT, trace modes "
+                "and measurement results were not recorded)") if reduced else ""
+        print(f"{SCRIPT} {__version__}: redrew {a.from_csv} as {base}.png "
+              f"(traces {''.join(data)}, {s['model']}){note}")
+        return
+    if a.address is None:
+        p.error("the GPIB address is required (or use --from-csv FILE)")
+
     traces = a.traces.upper()
     if traces != "AUTO" and not set(traces) <= {"A", "B"}:
         sys.exit("--traces must be A, B, AB or auto")
@@ -1015,6 +1125,7 @@ def main():
     else:
         s["model_label"] = s["model"]
     # default file name starts with the model, e.g. U3641_20261208_144012.png
+    s["captured"] = time.strftime("%Y-%m-%d %H:%M:%S")
     base = a.out or time.strftime(f"{s['model']}_%Y%m%d_%H%M%S")
     render(s, data, base, a.title, not a.no_brand, a.csv, a.call)
     saved = f"{base}.png" + (f" and {base}.csv" if a.csv else "")

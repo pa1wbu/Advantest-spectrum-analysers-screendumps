@@ -8,7 +8,7 @@ properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
 needs serial poll. Only the Keysight 82357B has been tested.
 
-Current version: **0.9.29**
+Current version: **0.9.30**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support).
@@ -34,8 +34,14 @@ for your model can be added.
 ```
 pip install pyvisa matplotlib
 python advantest_screen_dump.py 27           # GPIB address 27
-python advantest_screen_dump.py 27 --csv     # also write the trace data
+python advantest_screen_dump.py 27 --csv     # also write the trace data and settings
+python advantest_screen_dump.py --from-csv U3641_20261208_144012.csv   # redraw, no GPIB
 ```
+
+From 0.9.30 the CSV holds the trace data and every setting read from the analyser,
+so `--from-csv` can redraw a capture later with the current drawing code. CSVs
+from older versions contain only the traces and are redrawn without marker,
+RBW/VBW/SWP, ATT, trace modes and measurement results.
 
 You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
 
