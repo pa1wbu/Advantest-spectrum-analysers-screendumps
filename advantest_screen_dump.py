@@ -1,6 +1,6 @@
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.30 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.31 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -29,6 +29,8 @@ Usage examples:
   python advantest_screen_dump.py 22 -m U3641        force the model
   python advantest_screen_dump.py --from-csv U3641_20261208_144012.csv
                                                      redraw an earlier capture, no GPIB
+  python advantest_screen_dump.py 27 --light --format pdf
+                                                     light background, PDF (for print)
 
 Model (trace scale) selection, first match wins:
   --model  >  trace length (1001/501 points: R3272)  >  TYPE? "R3272"
@@ -123,7 +125,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.30"
+__version__ = "0.9.31"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -146,6 +148,20 @@ TRIG_RESTORE = {0: "FR", 1: "LI", 2: "VI", 3: "TV", 4: "EX"}   # TM? -> code
 TRACE_MODE = {0: "write", 1: "view", 2: "blank", 3: "norm", 4: "A-DL", 5: "A-B", 6: "B-A"}
 GRID_L, GRID_R = 0.06, 0.97          # graticule edges, figure fractions
 COLOURS = {"A": "#ffd000", "B": "#33a8ff"}   # yellow, blue
+
+# Colour themes: "dark" looks like the analyzer screen (default), "light"
+# (--light) is for printing and articles. Same layout, only colours differ.
+THEMES = {
+    "dark":  {"bg": "#0b0a08", "fg": "#e8e0c8", "grid": "#5a5040",
+              "A": "#ffd000", "B": "#33a8ff", "dline": "#3ccf4e",
+              "window": "#3a6ea5", "window_alpha": 0.35, "brand": "#d7192d",
+              "hilite": "#3a3018"},
+    "light": {"bg": "#ffffff", "fg": "#1a1a1a", "grid": "#8c8c8c",
+              "A": "#c08400", "B": "#1f5fbf", "dline": "#1a8f35",
+              "window": "#3a6ea5", "window_alpha": 0.18, "brand": "#c8102e",
+              "hilite": "#f3e8c4"},
+}
+FORMATS = ("png", "pdf")
 NUM = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
 
 
@@ -742,7 +758,8 @@ def xdb_points(lv, start, stop, width_hz):
     return best[1], best[2], best[3]
 
 
-def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n, lv):
+def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n, lv,
+                  hilite="#3a3018"):
     """Table under the graticule like the analyzer's PEAK LIST (N); all
     entries, two columns of up to 10 rows. Entry 1 highlighted and marked."""
     from matplotlib.patches import Rectangle
@@ -760,7 +777,7 @@ def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n
             y = yf(y0 + 0.52 + 0.21 * k)
             if first + k == 1:
                 fig.patches.append(Rectangle((x0 - 0.005, y - 0.006), 0.43, 0.21 / fig.get_figheight(),
-                                             transform=fig.transFigure, color="#3a3018", zorder=0))
+                                             transform=fig.transFigure, color=hilite, zorder=0))
             fig.text(x0, y, f"{first + k:>2}:  {fmt_freq7(f):<16} {l:7.2f} dBm",
                      **{**small, "color": colour if first + k == 1 else fg})
     f1, l1 = peaks[0]
@@ -769,7 +786,10 @@ def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n
         ax.plot(i, lv[i], marker="D", color=colour, ms=7, mfc="none", mew=1.5, zorder=4)
 
 
-def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALLSIGN):
+def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALLSIGN,
+           theme="dark", fmt="png"):
+    th = THEMES[theme]
+    COLOURS = {"A": th["A"], "B": th["B"]}
     n = len(next(iter(data.values())))
     start, stop = s["start"], s["stop"]
     ref, dbdiv = s["ref"], s["dbdiv"]
@@ -797,7 +817,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                     row += [f"{levels[t][i]:.2f}", data[t][i]]
                 w.writerow(row)
 
-    fg, grid, bg = "#e8e0c8", "#5a5040", "#0b0a08"
+    fg, grid, bg = th["fg"], th["grid"], th["bg"]
     bottom = ref - ndiv * dbdiv
     peaks = s.get("peaklist")
     # Peak list: like the analyzer, half-height graticule at double dB/div
@@ -820,17 +840,18 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
         a, b = s["window"]
         xa = (a - start) / (stop - start) * (n - 1)
         xb = (b - start) / (stop - start) * (n - 1)
-        ax.axvspan(max(xa, 0), min(xb, n - 1), color="#3a6ea5", alpha=0.35, zorder=1, lw=0)
+        ax.axvspan(max(xa, 0), min(xb, n - 1), color=th["window"], alpha=th["window_alpha"],
+                   zorder=1, lw=0)
     if s.get("dline") is not None and bottom <= s["dline"] <= ref:
-        ax.axhline(s["dline"], color="#3ccf4e", ls=(0, (2, 2)), lw=1.0, zorder=2)
+        ax.axhline(s["dline"], color=th["dline"], ls=(0, (2, 2)), lw=1.0, zorder=2)
         if not s.get("power"):   # level of the display line, as the analyzer shows it
             ax.text(8, s["dline"] + 0.15 * dbdiv, f"{s['dline']:.1f} dBm",
-                    ha="left", va="bottom", color="#3ccf4e", family="monospace",
+                    ha="left", va="bottom", color=th["dline"], family="monospace",
                     fontsize=10, zorder=5)
         if s.get("power"):   # the result as dBm (the screen only shows dBm/Hz)
             ax.text(8, s["power"][0] + 0.15 * dbdiv,
                     f"{s['power'][2]} {s['power'][0]:.2f} dBm", ha="left", va="bottom",
-                    color="#3ccf4e", family="monospace", fontsize=10, zorder=5)
+                    color=th["dline"], family="monospace", fontsize=10, zorder=5)
     ax.set_xticks([i * (n - 1) / 10 for i in range(11)])
     ax.set_yticks([ref - i * dbdiv for i in range(ndiv + 1)])
     ax.grid(color=grid, ls=":", lw=0.8)
@@ -842,10 +863,10 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
 
     mono = dict(color=fg, family="monospace", fontsize=11)
     if brand:
-        fig.text(GRID_L, yf(0.245), "Advantest", color="#d7192d", family="sans-serif",
+        fig.text(GRID_L, yf(0.245), "Advantest", color=th["brand"], family="sans-serif",
                  fontsize=15, fontweight="bold")
     if s.get("model_label"):
-        fig.text(GRID_L, yf(0.476), s["model_label"], color="#d7192d" if brand else fg,
+        fig.text(GRID_L, yf(0.476), s["model_label"], color=th["brand"] if brand else fg,
                  family="sans-serif", fontsize=11)
     fig.text(GRID_L, yf(0.735), f"REF {ref:.1f} dBm", **mono)
     fig.text(GRID_L, yf(0.945), f"{dbdiv:g} dB/", **mono)
@@ -971,7 +992,8 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     fig.text(GRID_R, 0.005, foot, ha="right", color=grid, family="monospace", fontsize=8)
     if peaks:
         draw_peaklist(fig, ax, peaks, yf, ax_bot + 0.95, mono, fg, grid,
-                      COLOURS[list(data)[0]], start, stop, n,
+                      COLOURS[list(data)[0]], start, stop, n, hilite=th["hilite"],
+                      lv=
                       levels[list(data)[0]])
     fig.subplots_adjust(left=GRID_L, right=GRID_R, top=yf(AX_TOP), bottom=yf(ax_bot))
     meta = {
@@ -987,7 +1009,15 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                         f"power={s.get('power')}"),
         "Creation Time": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    fig.savefig(base + ".png", dpi=150, facecolor=bg, metadata=meta)
+    if fmt == "pdf":
+        # text stays text (embedded TrueType), so it is sharp and copyable
+        from datetime import datetime
+        meta = {"Title": meta["Title"], "Creator": meta["Software"],
+                "Subject": meta["Description"], "CreationDate": datetime.now()}
+        with matplotlib.rc_context({"pdf.fonttype": 42}):
+            fig.savefig(base + ".pdf", facecolor=bg, metadata=meta)
+    else:
+        fig.savefig(base + ".png", dpi=150, facecolor=bg, metadata=meta)
     plt.close(fig)
 
 
@@ -1093,6 +1123,10 @@ def main():
                    help=f"text in the bottom right corner (default {CALLSIGN!r}, '' = none)")
     p.add_argument("--no-brand", action="store_true",
                    help="leave out the red 'Advantest' text top left")
+    p.add_argument("--light", action="store_true",
+                   help="light background (for printing); default is the dark screen look")
+    p.add_argument("--format", choices=FORMATS, default="png",
+                   help="output file type: png (default) or pdf")
     p.add_argument("--keep-blank", action="store_true",
                    help="also plot traces that are set to BLANK")
     a = p.parse_args()
@@ -1105,10 +1139,11 @@ def main():
             s["model"] = s["model_label"] = a.model
         s.setdefault("ndiv", MODELS[s["model"]]["ndiv"](s))
         base = a.out or re.sub(r"\.csv$", "", a.from_csv, flags=re.I)
-        render(s, data, base, a.title, not a.no_brand, False, a.call)
+        render(s, data, base, a.title, not a.no_brand, False, a.call,
+               "light" if a.light else "dark", a.format)
         note = ("  (old CSV without settings: marker, RBW/VBW/SWP, ATT, trace modes "
                 "and measurement results were not recorded)") if reduced else ""
-        print(f"{SCRIPT} {__version__}: redrew {a.from_csv} as {base}.png "
+        print(f"{SCRIPT} {__version__}: redrew {a.from_csv} as {base}.{a.format} "
               f"(traces {''.join(data)}, {s['model']}){note}")
         return
     if a.address is None:
@@ -1131,8 +1166,9 @@ def main():
     # default file name starts with the model, e.g. U3641_20261208_144012.png
     s["captured"] = time.strftime("%Y-%m-%d %H:%M:%S")
     base = a.out or time.strftime(f"{s['model']}_%Y%m%d_%H%M%S")
-    render(s, data, base, a.title, not a.no_brand, a.csv, a.call)
-    saved = f"{base}.png" + (f" and {base}.csv" if a.csv else "")
+    render(s, data, base, a.title, not a.no_brand, a.csv, a.call,
+           "light" if a.light else "dark", a.format)
+    saved = f"{base}.{a.format}" + (f" and {base}.csv" if a.csv else "")
     print(f"{SCRIPT} {__version__}: saved {saved}  (traces {''.join(data)}, {s['model']} - {how})")
 
 
