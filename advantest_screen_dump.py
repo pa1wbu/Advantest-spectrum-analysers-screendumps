@@ -1,6 +1,6 @@
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.31 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.32 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -125,7 +125,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.31"
+__version__ = "0.9.32"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -150,16 +150,17 @@ GRID_L, GRID_R = 0.06, 0.97          # graticule edges, figure fractions
 COLOURS = {"A": "#ffd000", "B": "#33a8ff"}   # yellow, blue
 
 # Colour themes: "dark" looks like the analyzer screen (default), "light"
-# (--light) is for printing and articles. Same layout, only colours differ.
+# (--light) is for printing and articles: A red, B blue. Same layout, only
+# the colours differ.
 THEMES = {
     "dark":  {"bg": "#0b0a08", "fg": "#e8e0c8", "grid": "#5a5040",
               "A": "#ffd000", "B": "#33a8ff", "dline": "#3ccf4e",
               "window": "#3a6ea5", "window_alpha": 0.35, "brand": "#d7192d",
               "hilite": "#3a3018"},
     "light": {"bg": "#ffffff", "fg": "#1a1a1a", "grid": "#8c8c8c",
-              "A": "#c08400", "B": "#1f5fbf", "dline": "#1a8f35",
+              "A": "#d01818", "B": "#1f5fbf", "dline": "#1a8f35",
               "window": "#3a6ea5", "window_alpha": 0.18, "brand": "#c8102e",
-              "hilite": "#f3e8c4"},
+              "hilite": "#f8dede"},
 }
 FORMATS = ("png", "pdf")
 NUM = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
