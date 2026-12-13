@@ -3,7 +3,10 @@
 `advantest_screen_dump.py` rebuilds the screen of an Advantest spectrum
 analyser as a PNG (and optionally a CSV) from ordinary GPIB queries. It does
 not use the analyser's plotter output, so it works with a controller-side
-adapter such as the Keysight 82357B.
+adapter such as the Keysight 82357B. In general, any GPIB adapter that is
+properly installed and supported by pyvisa will work (Keysight, NI or another
+VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
+needs serial poll.
 
 Current version: **0.9.29**
 
