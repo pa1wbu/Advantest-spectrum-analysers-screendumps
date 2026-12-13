@@ -113,6 +113,10 @@ Notes from testing on a real R3261, U3641 and R3272:
   - U3641: MND? (softkey menu) answers 0/1, not OFF/ON as the manual says.
     Going to local always shows the softkey menu again, whatever its state
     was before; nothing can be done about that over GPIB.
+  - U3641N with the PHS option (PHS = Japanese Personal Handy-phone System):
+    PHS mode switches to zero span, dBuV and an 8-division display. Not
+    handled: the script assumes 10 divisions on every U3641. Untested, as
+    no unit with this option was available.
   - R3272: 1001 points (TPL) or 501 (TPS), trace value 1792 (bottom grid
     line) .. 14592 (top), 1280 counts per division over 10 divisions. It
     answers TP? like the U3641, and TYPE? returns "R3272".
