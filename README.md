@@ -17,6 +17,15 @@ Current version: **0.9.29**
 | R3272 | basic support: traces A/B, marker, scale |
 | R3361 | expected to work (same as R3261), not yet tested |
 
+## Non-SCPI instruments
+
+These analysers predate SCPI and use Advantest's own GPIB command set: there is
+no `*IDN?`, and the queries, answer formats and trace scale differ per model.
+The script therefore has to be tailored to each instrument, and only the models
+above are known to work. If you own an Advantest analyser of the same era,
+please test the script and report your findings (see the HowTo), so that support
+for your model can be added.
+
 ## Quick start
 
 ```
