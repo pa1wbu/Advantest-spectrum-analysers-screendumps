@@ -41,7 +41,7 @@ You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
 
 ## Documentation
 
-The HowTo for testers, in English, French and Dutch, is in [`docs/`](docs/):
+The HowTo for users/testers, in English, French and Dutch, is in [`docs/`](docs/):
 
 - [advantest_screen_dump_HowTo.pdf](docs/advantest_screen_dump_HowTo.pdf)
 - [advantest_screen_dump_HowTo_FR.pdf](docs/advantest_screen_dump_HowTo_FR.pdf)
