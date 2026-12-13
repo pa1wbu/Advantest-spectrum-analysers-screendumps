@@ -6,7 +6,7 @@ not use the analyser's plotter output, so it works with a controller-side
 adapter such as the Keysight 82357B. In general, any GPIB adapter that is
 properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
-needs serial poll.
+needs serial poll. Only the Keysight 82357B has been tested.
 
 Current version: **0.9.29**
 
