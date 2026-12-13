@@ -39,6 +39,13 @@ python advantest_screen_dump.py 27 --csv     # also write the trace data
 
 You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
 
+## Sample output
+
+![U3641 channel power of a GPS L1 simulation](Sample%20output/U3641_channel_power_GPS_L1.png)
+
+More captures from the U3641, R3261 and R3272, with a short description of
+each, are in [`Sample output/`](Sample%20output/).
+
 ## Documentation
 
 The HowTo for users/testers, in English, French and Dutch, is in [`docs/`](docs/):

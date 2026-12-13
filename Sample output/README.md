@@ -1,0 +1,31 @@
+# Sample output
+
+Captures made with `advantest_screen_dump.py` (versions 0.9.2x) on real
+analysers. The version is shown bottom right in each PNG.
+
+## U3641
+
+| File | What it shows |
+|------|---------------|
+| [U3641_channel_power_GPS_L1.png](U3641_channel_power_GPS_L1.png) | Channel power of a GPS L1 simulation from an Anritsu MG3700A (set to −30 dBm): shaded measurement window, “POWER AVG # 100”, readout in dBm/Hz and the result in dBm at the display line |
+| [U3641_display_line_REL_marker.png](U3641_display_line_REL_marker.png) | Display line on, marker readout relative to it (REL, in dB) |
+| [U3641_5dB_div.png](U3641_5dB_div.png) | 1 GHz carrier at 5 dB/div |
+| [U3641_1dB_div.png](U3641_1dB_div.png) | The same carrier at 1 dB/div |
+| [U3641_traces_A_B_write.png](U3641_traces_A_B_write.png) | Traces A and B both in WRITE (0–3.2 GHz); the seam where they start to differ is the sweep moving on between the two trace reads |
+
+## R3261
+
+| File | What it shows |
+|------|---------------|
+| [R3261_1dB_div_display_line.png](R3261_1dB_div_display_line.png) | 30 MHz CAL signal at 1 dB/div, display line at −20 dBm, marker readout relative to it |
+| [R3261_10dB_div_12_divisions.png](R3261_10dB_div_12_divisions.png) | 10 dB/div with the 12-division display (DV1) |
+| [R3261_10dB_div_12_divisions_display_line.png](R3261_10dB_div_12_divisions_display_line.png) | The same with the display line at −75 dBm |
+
+## R3272
+
+| File | What it shows |
+|------|---------------|
+| [R3272_traces_A_B.png](R3272_traces_A_B.png) | Traces A (write) and B (view), 1001 points, marker on the peak |
+| [R3272_traces_A_B.csv](R3272_traces_A_B.csv) | The CSV written with `--csv` for the same capture |
+
+R3272 captures courtesy of Jan PA0JMY.
