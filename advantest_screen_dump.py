@@ -1,0 +1,1025 @@
+"""
+advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
+version 0.9.29 (see __version__ below; it is also written into every PNG and CSV),
+using only normal controller-side queries (works with a Keysight 82357B).
+
+Tested on:  R3261 (should cover the R3261/R3361 series)
+            U3641 (should cover its close relatives, e.g. U3641N/PHS)
+            R3272 (basic support: traces A/B, marker, scale; tested by
+                   Jan PA0JMY. Its measurement functions are not handled yet)
+
+Reads the analyzer settings and trace A and/or B (701 points, binary; R3272:
+1001 or 501 points) and renders an analyzer-style PNG (optionally also a
+CSV with --csv).
+
+Usage examples:
+  python advantest_screen_dump.py 27                 all non-blank traces, as they are
+  python advantest_screen_dump.py 27 --single        take one fresh sweep first
+  python advantest_screen_dump.py 27 -t B -o cal30   only trace B, file cal30.png
+  (BLANK traces are always left out unless --keep-blank is given)
+  python advantest_screen_dump.py 27 --title "PI6ANH 2387 MHz output"
+  python advantest_screen_dump.py 22 -m U3641        force the model
+
+Model (trace scale) selection, first match wins:
+  --model  >  trace length (1001/501 points: R3272)  >  TYPE? "R3272"
+  >  ADDRESS_MODEL table  >  "TP?" query (the U3641, and the R3272, answer it)
+  >  comparison of trace and marker readout  >  R3261.
+R3261 and R3361 cannot be told apart and are shown as "R3261 / R3361"
+unless given with --model or in the address table. A warning is printed if
+the trace is more than 1.5 dB off the analyzer's own marker readout.
+With the counter on, the readout is labelled CNT (counted frequency).
+
+Principle: the script copies what the analyzer screen shows. It does not
+start, change or recompute a measurement. Make sure the screen is right
+(e.g. after changing the OBW rate, press the OBW softkey again), then capture.
+
+Measurement modes, shown like the analyzer screen. The analyzers have no
+"which measurement is active" query, so each mode is inferred. Only the
+R3261/R3361 and U3641 are covered; on the R3272 the script shows the traces
+and the normal marker only (its measurement queries partly differ, e.g.
+NIM/NIU/NIC/NIF and NIRES? for the noise marker):
+  OBW          delta marker width == OBW?. U3641: OBW? gives percentage, OBW
+               and Fc. R3261/R3361: OBW? gives only the bandwidth; the rate
+               (99 % default, settable on the panel) can't be read, so no
+               percentage is shown; the band edges are placed from the trace.
+  X dB down    U3641: delta marker at ~0 dB level difference, MKBW? gives X.
+  ACP          U3641, POINT and GRAPH: ADJ? (upper/lower ratio) + ADCH?
+               (channel spacing). ADJ? keeps its last result after ACP is
+               left, so ACP is only accepted if the delta marker is
+               2 x CH SPACE wide and its level matches the trace at
+               CF -/+ CH SPACE.
+  Peak list    U3641: PKLST?/PEAKLIST?.
+  Power        U3641 channel / total / average power (MEAS menu):
+               - The analyzer shows the result ONLY as a power density in the
+                 marker readout (e.g. -78.34 dBm/Hz): the power in the
+                 measurement window divided by the window width. The noise
+                 marker (Noise/Hz) is part of this measurement; switching it
+                 off ends the power measurement.
+               - The result in dBm is only available as the display line
+                 level (the measurement puts the display line on its
+                 result) and via PWCH?. Example: -78.34 dBm/Hz + 10*log10
+                 (400 kHz) = -22.3 dBm.
+               - PWCH?, PWTOTAL? and PWAVG? return the same value (one result
+                 register: the last measurement made), so the script can't
+                 tell channel, total or average power apart.
+               - Detected as: noise marker on (NOISE?) and display line on
+                 (DL?) within 0.25 dB of PWCH?. Which one is worked out from
+                 the readout: dBm/Hz + 10*log10(window width) == result ->
+                 CH POWER, + 10*log10(span) == result -> TOTAL POWER,
+                 + 10*log10(RBW) == result -> AVG POWER (the readout then
+                 still shows the total power density; the result is the
+                 mean level per RBW), otherwise just POWER. The plot shows the shaded window (if
+                 on), "POWER AVG # n" (PWTM?), the marker readout in dBm/Hz as
+                 on screen, the display line (dotted green), and - not on the
+                 analyzer screen - the result in dBm, e.g. "CH POWER
+                 -22.32 dBm", at the display line.
+Also on the U3641: the measurement window (WDO?/WDOSRT?/WDOSTP?) is shaded
+whenever it is on, and the marker unit follows the noise marker setting
+(NOISE?: dBm/Hz, dBuV/Hz, dBc/Hz).
+Display line, U3641 and R3261/R3361: DL? -> "on,level"; drawn dotted green
+with its level in dBm whenever it is on. With the display line on, the
+marker readout is relative to it (REL, in dB; on the U3641 by default);
+there is no query for REL/ABS, so the script checks which reading fits the
+trace and labels it dB or dBm. On the R3272 DL? returns only the level, so
+its display line is not drawn yet.
+
+Needs:  pip install pyvisa matplotlib
+        plus a VISA library (Keysight IO Libraries, NI-VISA) or pyvisa-py.
+        Default resource is GPIB0::<address>::INSTR; use --resource for
+        another board or adapter, and --backend @py for pyvisa-py.
+        Tested with a Keysight 82357B. Prologix/AR488 (via pyvisa-py) untested:
+        --single needs serial poll, and the end-of-trace read needs EOI.
+
+Notes from testing on a real R3261, U3641 and R3272:
+  - Binary trace words arrive HIGH byte first on all three (the manuals say
+    low byte first).
+  - Power-on delimiter DL3 (CR LF, no EOI) never ends a binary read, so the
+    script uses DL0 (CR LF + EOI) and restores DL3 afterwards.
+  - R3261: trace value 0..400 spans the whole graticule. At 10 dB/div the
+    screen is 8 divisions (DV0) or 12 (DV1); other dB/div settings use 10.
+  - U3641: trace value 0..340 over 10 divisions (34 counts per division),
+    or 0..2720 after TPF. The script switches to TPF for the read (8x finer)
+    and back to TPC afterwards if that is what it found.
+  - U3641: MND? (softkey menu) answers 0/1, not OFF/ON as the manual says.
+    Going to local always shows the softkey menu again, whatever its state
+    was before; nothing can be done about that over GPIB.
+  - R3272: 1001 points (TPL) or 501 (TPS), trace value 1792 (bottom grid
+    line) .. 14592 (top), 1280 counts per division over 10 divisions. It
+    answers TP? like the U3641, and TYPE? returns "R3272".
+  - All models are drawn in the same colours (A yellow, B blue, display line
+    dotted green), whatever the analyzer itself uses.
+"""
+__version__ = "0.9.29"
+SCRIPT = "advantest_screen_dump.py"
+# Shown in the bottom right corner of every plot; change it to your own
+# callsign or name, or override with --call ("" leaves it out).
+CALLSIGN = "PA1WBU"
+
+import argparse
+import csv
+import re
+import struct
+import sys
+import time
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+DB_PER_DIV = {0: 10.0, 1: 5.0, 2: 2.0, 3: 1.0, 4: 0.5, 5: 0.2, 6: 0.1}
+TRIG_RESTORE = {0: "FR", 1: "LI", 2: "VI", 3: "TV", 4: "EX"}   # TM? -> code
+TRACE_MODE = {0: "write", 1: "view", 2: "blank", 3: "norm", 4: "A-DL", 5: "A-B", 6: "B-A"}
+GRID_L, GRID_R = 0.06, 0.97          # graticule edges, figure fractions
+COLOURS = {"A": "#ffd000", "B": "#33a8ff"}   # yellow, blue
+NUM = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
+
+
+def num(s, idx=0):
+    vals = NUM.findall(s)
+    return float(vals[idx]) if len(vals) > idx else None
+
+
+def fmt_freq(f):
+    if f is None:
+        return "?"
+    for div, unit in ((1e9, "GHz"), (1e6, "MHz"), (1e3, "kHz")):
+        if abs(f) >= div:
+            return f"{f / div:.6g} {unit}"
+    return f"{f:.6g} Hz"
+
+
+def fmt_freq7(f):
+    """7 significant digits, trailing zeros kept, like the analyzer readout
+    (1.000000 GHz, 30.00006 MHz)."""
+    if f is None:
+        return "?"
+    for div, unit in ((1e9, "GHz"), (1e6, "MHz"), (1e3, "kHz"), (1, "Hz")):
+        if abs(f) >= div or div == 1:
+            v = f / div
+            ints = len(str(int(abs(v)))) if abs(v) >= 1 else 1
+            return f"{v:.{max(0, 7 - ints)}f} {unit}"
+
+
+def fmt_time(t):
+    if t is None:
+        return "?"
+    if t >= 1:
+        return f"{t:.3g} s"
+    if t >= 1e-3:
+        return f"{t * 1e3:.3g} ms"
+    return f"{t * 1e6:.3g} us"
+
+
+# ---------------------------------------------------------------- GPIB side
+
+def parse_trace_mode(r):
+    """TA?/TB? return trace mode #1 and #2. Seen on a real R3261 as two
+    digits run together ("02" = write + averaging); also accept "0,2"."""
+    parts = [p for p in re.split(r"[,\s]+", r.strip()) if p]
+    if len(parts) >= 2:
+        return int(float(parts[0])), int(float(parts[1]))
+    d = re.sub(r"\D", "", r)
+    if len(d) >= 2:
+        return int(d[-2]), int(d[-1])
+    return (int(d) if d else 0), 0
+
+
+def trace_points(raw):
+    """Number of trace points from the length of a binary read: 701
+    (R3261/R3361/U3641), or 1001 / 501 (R3272, set with TPL/TPS)."""
+    for n in (1001, 701, 501):
+        if len(raw) >= 2 * n:
+            return n
+    return 0
+
+
+def decode_trace(raw, limit=400):
+    """N words, HIGH byte first (N from the length, see trace_points). Fall
+    back to searching byte order/offset only if that doesn't give N values in
+    0..limit (over-range included)."""
+    n = trace_points(raw)
+    if n and n != 701:
+        limit = max(limit, 16383)     # R3272: 1792..14592 (+ over-range)
+    if n:
+        pts = list(struct.unpack(f">{n}H", raw[:2 * n]))
+        if all(0 <= p <= limit for p in pts):
+            return pts
+    best = None
+    for off in (0, 1, 2):
+        if not n or len(raw) < off + 2 * n:
+            continue
+        for order, name in (("<", "low byte first"), (">", "high byte first")):
+            pts = list(struct.unpack(f"{order}{n}H", raw[off:off + 2 * n]))
+            ok = sum(0 <= p <= limit for p in pts)
+            if best is None or ok > best[0]:
+                best = (ok, pts, f"{name}, offset {off}")
+    if best is None:
+        raise RuntimeError(f"short trace read: {len(raw)} bytes")
+    ok, pts, how = best
+    print(f"warning: trace decoded as {how}: {ok}/{n} points in 0..{limit}")
+    return [min(max(p, 0), limit) for p in pts]
+
+
+def acquire(addr, traces="auto", single=False, keep_blank=False, known=None,
+            resource=None, backend=""):
+    import pyvisa
+    from pyvisa import constants as C
+
+    rm = pyvisa.ResourceManager(backend)        # "" = system VISA, "@py" = pyvisa-py
+    sa = rm.open_resource(resource or f"GPIB0::{addr}::INSTR")
+    sa.timeout = 10000
+    sa.read_termination = "\n"
+    sa.write_termination = "\n"
+
+    def q(cmd):
+        return sa.query(cmd).strip()
+
+    # Note: the U3641 shows its softkey menu again on go-to-local, even if it
+    # was switched off (MND OFF before GTL does not help), so nothing is done.
+    try:
+        return _acquire(sa, q, traces, single, keep_blank, known)
+    finally:
+        try:
+            sa.write("DL3")  # back to the power-on delimiter (CR LF, no EOI)
+        except Exception:
+            pass
+        try:  # give the front panel back (REMOTE LED off)
+            sa.control_ren(C.VI_GPIB_REN_ADDRESS_GTL)
+        except Exception:
+            pass
+        sa.close()
+
+
+def single_sweep(sa, q, swp):
+    trig = int(num(q("TM?")) or 0)
+    sa.write("S2")            # clear status byte
+    sa.write("SI")            # single sweep
+    limit = time.time() + max(15.0, 3 * (swp or 0) + 10)
+    while time.time() < limit:
+        if sa.read_stb() & 0x04:   # bit 2: sweep completed
+            break
+        time.sleep(0.05)
+    else:
+        print("warning: no sweep-end status seen, reading trace anyway")
+    return trig
+
+
+def try_query(sa, q, cmd, timeout_ms=1500):
+    """Query that may not exist on this model: None on timeout."""
+    import pyvisa
+    old = sa.timeout
+    sa.timeout = timeout_ms
+    try:
+        return q(cmd)
+    except pyvisa.errors.VisaIOError:
+        return None
+    finally:
+        sa.timeout = old
+
+
+def detect_obw(sa, q, s):
+    """OBW mode has no state query, but in OBW mode the analyzer puts a delta
+    marker across the occupied band, so delta-marker frequency == OBW. Only
+    then is OBW? trusted. Returns (percent, obw_Hz, fc_Hz) or None.
+    U3641: OBW? -> percentage, OBW, Fc (manual 11.9). Fc may be missing on
+    other models; percent may be missing too."""
+    mf, _, mode = s["marker"]
+    if mode != 2 or not mf:
+        return None
+    r = try_query(sa, q, "OBW?")
+    if r is None:
+        sa.write("S2")
+        return None
+    vals = [float(v) for v in NUM.findall(r)]
+    pct = obw = fc = None
+    if len(vals) >= 3:
+        pct, obw, fc = vals[:3]
+    elif len(vals) == 2:
+        obw, fc = vals
+    elif len(vals) == 1:
+        obw = vals[0]
+    if not obw or abs(obw - abs(mf)) > 0.02 * obw:
+        return None
+    if fc is not None and not (s["start"] <= fc <= s["stop"]):
+        fc = None
+    return pct, obw, fc
+
+
+def detect_acp(sa, q, s):
+    """U3641 ACP POINT. There is no ACP state query; ADJ? returns the upper
+    and lower adjacent-channel power ratios (dB re. the centre channel),
+    ADCH? the channel spacing, ADBS? the channel bandwidth. Only trusted
+    if ADJ? gives two levels and ADCH? a spacing that fits in the span.
+    ADJ? keeps returning the last result after ACP is left, so it is only
+    trusted when the marker looks like ACP POINT's: a delta marker about
+    CH SPACE + BS away from the reference (seen: -51 kHz at 25 + 25 kHz).
+    Returns (up_dB, low_dB, chsp_Hz, bw_Hz) or None."""
+    mf, _, mode = s["marker"]
+    if mode != 2 or not mf:
+        return None
+    r = try_query(sa, q, "ADJ?")
+    if r is None:
+        sa.write("S2")
+        return None
+    vals = [float(v) for v in NUM.findall(r)]
+    if len(vals) < 2:
+        return None
+    up, low = vals[:2]
+    if not (-200 < up < 50 and -200 < low < 50):
+        return None
+    chsp = num(try_query(sa, q, "ADCH?") or "")
+    bw = num(try_query(sa, q, "ADBS?") or "")
+    if not chsp or chsp <= 0 or 2 * chsp > s["stop"] - s["start"]:
+        return None
+    tol = 2 * (s["stop"] - s["start"]) / 700 + 0.02 * chsp
+    if abs(abs(mf) - 2 * chsp) > tol:
+        return None
+    return up, low, chsp, bw
+
+
+def fc_none(obw):
+    return obw[2] is None
+
+
+def obw_centre(lv, start, stop, bw):
+    """Centre of the band with equal power tails whose width is closest to bw
+    (the rate itself is unknown on the R3261)."""
+    best = None
+    for k in range(500, 9999, 5):          # 50.0 .. 99.9 %
+        e = obw_edges(lv, start, stop, k / 100)
+        if e:
+            d = abs((e[1] - e[0]) - bw)
+            if best is None or d < best[0]:
+                best = (d, (e[0] + e[1]) / 2)
+    return best[1] if best else None
+
+
+def obw_edges(lv, start, stop, pct):
+    """OBW band edges from the trace (R3261: OBW? gives no Fc): the points
+    with (100 - pct)/2 % of the total power on either side."""
+    p = [10 ** (v / 10) for v in lv]
+    tot = sum(p)
+    if tot <= 0:
+        return ()
+    tail = tot * (100 - pct) / 200
+    n = len(lv)
+    acc, lo = 0.0, 0
+    for i, v in enumerate(p):
+        acc += v
+        if acc >= tail:
+            lo = i
+            break
+    acc, hi = 0.0, n - 1
+    for i in range(n - 1, -1, -1):
+        acc += p[i]
+        if acc >= tail:
+            hi = i
+            break
+    f = lambda i: start + (stop - start) * i / (n - 1)
+    return f(lo), f(hi)
+
+
+def check_acp(s, levels, start, stop):
+    """ADJ? keeps its last result, so check that the marker readout fits ACP:
+    the analyzer's delta marker reads level(CF - CH SP) - level(CF + CH SP)
+    on the trace it uses (A in POINT, B in GRAPH). Otherwise it's not ACP."""
+    ml = s["marker"][1]
+    chsp = s["acp"][2]
+    cf = s["cf"]
+    for t in ("B", "A"):
+        n = len(levels.get(t, ()))
+        if t not in levels:
+            continue
+        idx = [round((f - start) / (stop - start) * (n - 1)) for f in (cf - chsp, cf + chsp)]
+        if all(0 <= i < n for i in idx):
+            if abs(levels[t][idx[0]] - levels[t][idx[1]] - ml) <= 2.0:
+                return s["acp"]
+    return None
+
+
+NOISE_UNIT = {1: "dBm/Hz", 2: "dBuV/Hz", 3: "dBc/Hz"}
+
+
+def read_u3641_extras(sa, q, s):
+    """Noise marker unit (NOISE? -> mode, ...), measurement window (WDO?,
+    WDOSRT?, WDOSTP?), display line (DL? -> on, level) and the power
+    measurement. There's no query for 'power measurement active', but it
+    sets the display line to its result (PWCH?), so that is the test."""
+    r = try_query(sa, q, "NOISE?")
+    if r is not None:
+        v = NUM.findall(r)
+        s["noise"] = int(float(v[0])) if v else 0
+    r = try_query(sa, q, "WDO?")
+    if r is not None and num(r) == 1:
+        a, b = num(try_query(sa, q, "WDOSRT?") or ""), num(try_query(sa, q, "WDOSTP?") or "")
+        if a is not None and b is not None and b > a:
+            s["window"] = (a, b)
+    r = try_query(sa, q, "DL?")
+    if r is not None:
+        v = [float(x) for x in NUM.findall(r)]
+        if len(v) >= 2 and v[0] == 1:
+            s["dline"] = v[1]
+    if s["dline"] is not None and s["noise"]:
+        pw = num(try_query(sa, q, "PWCH?") or "")
+        avg = num(try_query(sa, q, "PWTM?") or "")
+        if pw is not None and abs(pw - s["dline"]) <= 0.25:
+            s["power"] = (pw, int(avg) if avg else None, power_kind(s, pw))
+
+
+def power_kind(s, pw):
+    """Which power measurement: the dBm/Hz readout times the bandwidth it
+    was spread over gives the result. Window width -> channel power, span ->
+    total power, RBW -> average power (the readout is then the total power
+    density; the result is the mean level per RBW). Else just 'POWER'."""
+    import math
+    ml = s["marker"][1] if s.get("marker") else None
+    if ml is None or s["noise"] != 1:
+        return "POWER"
+    for bw, name in ((s["window"][1] - s["window"][0] if s["window"] else None, "CH POWER"),
+                     (s["span"], "TOTAL POWER"),
+                     (s.get("rbw"), "AVG POWER")):
+        if bw and abs(ml + 10 * math.log10(bw) - pw) <= 0.3:
+            return name
+    return "POWER"
+
+
+def read_peaklist(sa, q):
+    """U3641 peak list (MEAS1 > peak list). PKLST? = OFF/ON, PKN? = number
+    of peaks, PEAKLIST? = frequency + level per peak (manual 11.9, PC-24).
+    Returns [(freq_Hz, level_dBm), ...] or None."""
+    import pyvisa
+    r = try_query(sa, q, "PKLST?")
+    if r is None or not (("ON" in r.upper() and "OFF" not in r.upper()) or num(r) == 1):
+        return None
+    cnt = None
+    for cmd in ("PKN?", "PKL?"):
+        r = try_query(sa, q, cmd)
+        if r is not None and num(r) is not None:
+            cnt = int(num(r))
+            break
+    if not cnt:
+        return None
+    sa.write("PEAKLIST?")
+    vals, old = [], sa.timeout
+    sa.timeout = 2000
+    try:
+        while len(vals) < 2 * cnt:      # one line per peak, or all on one line
+            try:
+                line = sa.read()
+            except pyvisa.errors.VisaIOError:
+                break
+            vals += [float(v) for v in NUM.findall(line)]
+    finally:
+        sa.timeout = old
+    peaks = list(zip(vals[0::2], vals[1::2]))[:cnt]
+    return peaks or None
+
+
+def _acquire(sa, q, traces, single, keep_blank=False, known=None):
+    sa.write("DL0")   # CR LF + EOI: ends ASCII and binary reads
+    sa.write("HD0")   # headers off
+
+    # Model fingerprint: the U3641 and the R3272 know TP? (U3641: trace
+    # resolution, 0 = 0..340, 1 = 0..2720); TYPE? then tells those two apart.
+    # The R3261/R3361 don't answer TP? (and flag a syntax error, cleared again
+    # with S2).
+    s = {"probe": None, "tp": None}
+    if known not in ("R3261", "R3361"):
+        r = try_query(sa, q, "TP?")
+        tp = num(r) if r is not None else None
+        if tp in (0, 1):
+            s["probe"], s["tp"] = "U3641", int(tp)
+            # The R3272 answers TP? too; TYPE? (both know it) tells them apart
+            r = try_query(sa, q, "TYPE?")
+            if r and "3272" in r:
+                s["probe"], s["tp"] = "R3272", None
+        else:
+            sa.write("S2")
+            if known is None:
+                s["probe"] = "R3261"
+
+    s.update({
+        "cf": num(q("CF?")),
+        "span": num(q("SP?")),
+        "start": num(q("FA?")),
+        "stop": num(q("FB?")),
+        "ref": num(q("RL?")),
+        "dbdiv": DB_PER_DIV.get(int(num(q("DD?")) or 0), 10.0),
+        "rbw": num(q("RB?")),
+        "vbw": num(q("VB?")),
+        "swp": num(q("SW?")),
+        "att": num(q("AT?")),
+    })
+    r = try_query(sa, q, "DV?")           # R3261 display divisions; not on all models
+    s["dv"] = int(num(r) or 0) if r is not None else None
+    if r is None:
+        sa.write("S2")
+    modes, s["modes"] = {}, {}
+    for t in "AB":
+        r = q(f"T{t}?")
+        mode, extra = parse_trace_mode(r)
+        modes[t] = mode
+        label = TRACE_MODE.get(mode, str(mode))
+        if extra == 1:
+            label += "+max hold"
+        elif extra == 2:
+            label += "+avg"
+        s["modes"][t] = label
+
+    wanted = [t for t in "AB" if traces == "auto" or t in traces]
+    if not keep_blank:
+        skipped = [t for t in wanted if modes[t] == 2]
+        wanted = [t for t in wanted if modes[t] != 2]
+        if skipped:
+            print(f"skipping blank trace(s): {', '.join(skipped)}")
+    if not wanted:
+        sys.exit("nothing to plot: all requested traces are BLANK (use --keep-blank)")
+
+    trig = None
+    if single:
+        trig = single_sweep(sa, q, s["swp"])
+
+    mn = num(q("MN?"))
+    s["marker"] = None
+    s["counter"] = False
+    if mn:  # 1 = normal, 2 = delta
+        s["marker"] = (num(q("MF?")), num(q("ML?")), int(mn))
+        cn = try_query(sa, q, "CN?")   # R3261: 1/0, U3641: ON/OFF
+        if cn is not None:
+            u = cn.upper()
+            s["counter"] = ("ON" in u and "OFF" not in u) or num(cn) == 1
+        s["obw"] = detect_obw(sa, q, s)
+        s["acp"] = None
+        if not s["obw"] and s["tp"] is not None:
+            s["acp"] = detect_acp(sa, q, s)
+        s["xdb"] = None
+        # X dB down (REL) puts both markers at the same level, so the delta
+        # level is ~0 dB; anything else is an ordinary delta marker.
+        if (not s["obw"] and not s["acp"] and int(mn) == 2 and s["tp"] is not None
+                and s["marker"][1] is not None and abs(s["marker"][1]) <= 1.5):
+            r = try_query(sa, q, "MKBW?")      # U3641: X of X dB down
+            if r is not None and num(r) is not None:
+                s["xdb"] = num(r)
+
+
+    s["peaklist"] = read_peaklist(sa, q) if s["tp"] is not None else None
+    s.update(noise=0, window=None, dline=None, power=None)
+    if s["tp"] is not None:   # U3641 only (the R3261/R3272 would time out or differ)
+        read_u3641_extras(sa, q, s)
+    else:                     # R3261 also has DL? -> "on,level" (R3272: level only, ignored)
+        r = try_query(sa, q, "DL?")
+        v = [float(x) for x in NUM.findall(r or "")]
+        if len(v) >= 2 and v[0] == 1:
+            s["dline"] = v[1]
+
+    # U3641: read the trace at 0..2720 (TPF) instead of 0..340, then restore
+    s["tpf"] = s["tp"] is not None
+    if s["tp"] == 0:
+        sa.write("TPF")
+    data = {}
+    try:
+        for t in wanted:
+            sa.write(f"TB{t}?")
+            sa.read_termination = None  # binary: end on EOI only
+            raw = sa.read_raw()
+            sa.read_termination = "\n"
+            data[t] = decode_trace(raw, 4000 if s["tpf"] else 400)
+    finally:
+        if s["tp"] == 0:
+            sa.write("TPC")
+
+    if trig is not None and trig in TRIG_RESTORE:
+        sa.write(TRIG_RESTORE[trig])   # back to the trigger mode we found
+    return s, data
+
+
+# ---------------------------------------------------------------- rendering
+
+# ---------------------------------------------------------------- models
+
+# Trace counts at the top graticule line and number of divisions per model.
+# R3261/R3361: 0..400; at 10 dB/div 8 divisions (DV0) or 12 (DV1), else 10.
+# U3641:       0..340 over 10 divisions (34 counts/div); measured from two
+#              captures of a 1 GHz carrier at REF 0 and REF -19.7 dBm.
+# R3272:       1792 (bottom line) .. 14592 (top line), 10 divisions,
+#              1280 counts/div; 1001 or 501 points.
+def _r3261_ndiv(s):
+    return {0: 8, 1: 12}.get(s.get("dv", 0), 10) if s["dbdiv"] == 10.0 else 10
+
+
+MODELS = {
+    "R3261": {"full": lambda s: 400, "ndiv": _r3261_ndiv},
+    "R3361": {"full": lambda s: 400, "ndiv": _r3261_ndiv},
+    # U3641: 0..340 (TPC) or 0..2720 (TPF, used by this script when it can)
+    "U3641": {"full": lambda s: 2720 if s.get("tpf") else 340, "ndiv": lambda s: 10},
+    # R3272 (manual fig. 8-1): 1792 (bottom line) .. 14592 (top line), 10 div,
+    # 1001 or 501 points. Verified on a real unit at 10 dB/div.
+    "R3272": {"full": lambda s: 14592, "bot": 1792, "ndiv": lambda s: 10},
+}
+
+# Fixed GPIB addresses on the bench -> model. Edit to match your bus.
+ADDRESS_MODEL = {
+    27: "R3261",
+    22: "U3641",
+}
+
+
+def near_marker(levels, i, ml, w=3):
+    """Index within +-w points of i whose level is closest to the marker
+    readout. The counter reports the counted frequency, which can sit a few
+    trace points away from where the marker actually is on the trace."""
+    lo, hi = max(0, i - w), min(len(levels) - 1, i + w)
+    return min(range(lo, hi + 1), key=lambda j: abs(levels[j] - ml))
+
+
+def levels_for(model, s, pts):
+    m = MODELS[model]
+    full, ndiv = m["full"](s), m["ndiv"](s)
+    per_div = (full - m.get("bot", 0)) / ndiv
+    return [s["ref"] - (full - p) / per_div * s["dbdiv"] for p in pts], ndiv
+
+
+def marker_error(model, s, data):
+    """dB difference between the trace level at the marker and the analyzer's
+    own marker readout (normal marker only); None if it can't be checked."""
+    if not s.get("marker") or s["start"] is None or s["stop"] <= s["start"]:
+        return None
+    mf, ml, mode = s["marker"]
+    if mode != 1 or mf is None or ml is None or not s["start"] <= mf <= s["stop"]:
+        return None
+    npts = len(next(iter(data.values())))
+    i = round((mf - s["start"]) / (s["stop"] - s["start"]) * (npts - 1))
+    # With the display line on, the U3641 and R3261 can show the marker relative to it
+    # (REL, the default): readout = level - display line. No query for this,
+    # so check which reading fits the trace.
+    dl = s.get("dline") if not s.get("noise") else None
+    errs, rel = [], False
+    for pts in data.values():
+        lv = levels_for(model, s, pts)[0]
+        ea = abs(lv[near_marker(lv, i, ml)] - ml)
+        er = abs(lv[near_marker(lv, i, ml + dl)] - (ml + dl)) if dl is not None else 1e9
+        errs.append(min(ea, er))
+        rel = rel or er < ea
+    s["mrel"] = rel
+    return min(errs)
+
+
+def choose_model(s, data, address, forced=None):
+    """--model > trace length > TYPE? > address table > TP? probe > marker comparison > R3261."""
+    npts = len(next(iter(data.values()))) if data else 701
+    if forced:
+        model, how = forced, "given"
+    elif npts != 701:      # only the R3272 has 1001/501-point traces
+        model, how = "R3272", f"detected from trace length ({npts} points)"
+    elif s.get("probe") == "R3272":
+        model, how = "R3272", "detected via TYPE? query"
+    elif address in ADDRESS_MODEL:
+        model, how = ADDRESS_MODEL[address], "address table"
+    elif s.get("probe"):
+        model, how = s["probe"], "detected via TP? query"
+    else:
+        errs = {m: marker_error(m, s, data) for m in ("R3261", "U3641")}
+        if all(e is not None for e in errs.values()):
+            model, how = min(errs, key=errs.get), "detected from marker"
+        else:
+            model, how = "R3261", "default"
+    err = marker_error(model, s, data)
+    if err is not None and err > 1.5:
+        print(f"warning: trace is {err:.1f} dB off the marker readout - "
+              f"wrong model? (using {model}, {how})")
+    return model, how
+
+
+def xdb_points(lv, start, stop, width_hz):
+    """Where on the trace is the band exactly width_hz wide? Search the drop
+    d below the highest point at which the two (interpolated) crossings are
+    width_hz apart. Returns (f_left, f_right, level) or None. Used for X dB
+    down: the analyzer's delta-marker frequency is that width."""
+    n = len(lv)
+    step = (stop - start) / (n - 1)
+    p = max(range(n), key=lambda i: lv[i])
+    pk = lv[p]
+
+    def crossings(y):
+        i = p
+        while i > 0 and lv[i] > y:
+            i -= 1
+        j = p
+        while j < n - 1 and lv[j] > y:
+            j += 1
+        if lv[i] > y or lv[j] > y:
+            return None
+        fl = i + (y - lv[i]) / (lv[i + 1] - lv[i]) if lv[i + 1] != lv[i] else i
+        fr = j - (y - lv[j]) / (lv[j - 1] - lv[j]) if lv[j - 1] != lv[j] else j
+        return start + fl * step, start + fr * step
+
+    best = None
+    d = 0.05
+    while d < 60:
+        c = crossings(pk - d)
+        if c:
+            err = abs((c[1] - c[0]) - width_hz)
+            if best is None or err < best[0]:
+                best = (err, c[0], c[1], pk - d)
+        d += 0.05
+    if best is None or best[0] > max(2 * step, 0.1 * width_hz):
+        return None
+    return best[1], best[2], best[3]
+
+
+def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n, lv):
+    """Table under the graticule like the analyzer's PEAK LIST (N); all
+    entries, two columns of up to 10 rows. Entry 1 highlighted and marked."""
+    from matplotlib.patches import Rectangle
+    fig.text(0.5, yf(y0), f"PEAK LIST ({len(peaks)})", ha="center",
+             **{**mono, "color": colour, "fontweight": "bold"})
+    rows = 10 if len(peaks) > 10 else len(peaks)
+    cols = [(GRID_L, peaks[:rows], 1), (0.53, peaks[rows:2 * rows], rows + 1)]
+    small = {**mono, "fontsize": 10}
+    for x0, chunk, first in cols:
+        if not chunk:
+            continue
+        fig.text(x0, yf(y0 + 0.3), "No.  Frequency          Level",
+                 **{**small, "color": grid})
+        for k, (f, l) in enumerate(chunk):
+            y = yf(y0 + 0.52 + 0.21 * k)
+            if first + k == 1:
+                fig.patches.append(Rectangle((x0 - 0.005, y - 0.006), 0.43, 0.21 / fig.get_figheight(),
+                                             transform=fig.transFigure, color="#3a3018", zorder=0))
+            fig.text(x0, y, f"{first + k:>2}:  {fmt_freq7(f):<16} {l:7.2f} dBm",
+                     **{**small, "color": colour if first + k == 1 else fg})
+    f1, l1 = peaks[0]
+    if start <= f1 <= stop:
+        i = near_marker(lv, round((f1 - start) / (stop - start) * (n - 1)), l1)
+        ax.plot(i, lv[i], marker="D", color=colour, ms=7, mfc="none", mew=1.5, zorder=4)
+
+
+def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALLSIGN):
+    n = len(next(iter(data.values())))
+    start, stop = s["start"], s["stop"]
+    ref, dbdiv = s["ref"], s["dbdiv"]
+    freqs = [start + (stop - start) * i / (n - 1) for i in range(n)]
+    levels = {t: levels_for(s["model"], s, pts)[0] for t, pts in data.items()}
+    if s.get("acp"):
+        s["acp"] = check_acp(s, levels, start, stop)
+    ndiv = s["ndiv"]
+
+    if write_csv:
+        with open(base + ".csv", "w", newline="") as f:
+            f.write(f"# {SCRIPT} {__version__}, {s.get('model_label', '?')} "
+                    f"({s.get('how', '?')}), {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            w = csv.writer(f)
+            hdr = ["freq_Hz"]
+            for t in data:
+                hdr += [f"{t}_dBm", f"{t}_raw"]
+            w.writerow(hdr)
+            for i, fr in enumerate(freqs):
+                row = [f"{fr:.1f}"]
+                for t in data:
+                    row += [f"{levels[t][i]:.2f}", data[t][i]]
+                w.writerow(row)
+
+    fg, grid, bg = "#e8e0c8", "#5a5040", "#0b0a08"
+    bottom = ref - ndiv * dbdiv
+    peaks = s.get("peaklist")
+    # Peak list: like the analyzer, half-height graticule at double dB/div
+    # (5 x 20 dB instead of 10 x 10 dB) with the list underneath.
+    AX_TOP, AX_H = 1.085, (3.3 if peaks else 5.215)
+    rows = min(len(peaks), 10) if peaks else 0
+    H = AX_TOP + AX_H + 0.95 + 0.52 + 0.21 * rows + 0.35 if peaks else 7.0
+    yf = lambda d: 1 - d / H                     # inches from top -> fraction
+    if peaks and ndiv % 2 == 0:
+        ndiv, dbdiv = ndiv // 2, dbdiv * 2
+    fig, ax = plt.subplots(figsize=(10, H), facecolor=bg)
+    ax.set_facecolor(bg)
+    for t in data:   # A (live trace) drawn on top of B
+        ax.plot(range(n), levels[t], color=COLOURS[t], lw=0.9,
+                zorder=3 if t == "A" else 2,
+                )
+    ax.set_xlim(0, n - 1)
+    ax.set_ylim(bottom, ref)
+    if s.get("window"):      # U3641 measurement window, shaded as on screen
+        a, b = s["window"]
+        xa = (a - start) / (stop - start) * (n - 1)
+        xb = (b - start) / (stop - start) * (n - 1)
+        ax.axvspan(max(xa, 0), min(xb, n - 1), color="#3a6ea5", alpha=0.35, zorder=1, lw=0)
+    if s.get("dline") is not None and bottom <= s["dline"] <= ref:
+        ax.axhline(s["dline"], color="#3ccf4e", ls=(0, (2, 2)), lw=1.0, zorder=2)
+        if not s.get("power"):   # level of the display line, as the analyzer shows it
+            ax.text(8, s["dline"] + 0.15 * dbdiv, f"{s['dline']:.1f} dBm",
+                    ha="left", va="bottom", color="#3ccf4e", family="monospace",
+                    fontsize=10, zorder=5)
+        if s.get("power"):   # the result as dBm (the screen only shows dBm/Hz)
+            ax.text(8, s["power"][0] + 0.15 * dbdiv,
+                    f"{s['power'][2]} {s['power'][0]:.2f} dBm", ha="left", va="bottom",
+                    color="#3ccf4e", family="monospace", fontsize=10, zorder=5)
+    ax.set_xticks([i * (n - 1) / 10 for i in range(11)])
+    ax.set_yticks([ref - i * dbdiv for i in range(ndiv + 1)])
+    ax.grid(color=grid, ls=":", lw=0.8)
+    ax.tick_params(colors=bg, length=0)
+    ax.set_xticklabels([])
+    ax.set_yticklabels([])
+    for sp in ax.spines.values():
+        sp.set_color(fg)
+
+    mono = dict(color=fg, family="monospace", fontsize=11)
+    if brand:
+        fig.text(GRID_L, yf(0.245), "Advantest", color="#d7192d", family="sans-serif",
+                 fontsize=15, fontweight="bold")
+    if s.get("model_label"):
+        fig.text(GRID_L, yf(0.476), s["model_label"], color="#d7192d" if brand else fg,
+                 family="sans-serif", fontsize=11)
+    fig.text(GRID_L, yf(0.735), f"REF {ref:.1f} dBm", **mono)
+    fig.text(GRID_L, yf(0.945), f"{dbdiv:g} dB/", **mono)
+    if s["att"] is not None:
+        fig.text(0.36, yf(0.735), f"ATT {s['att']:.0f} dB", **mono)
+    if title:
+        fig.text(0.36, yf(0.945), title, **mono)
+    ax_bot = AX_TOP + AX_H
+    if peaks:   # analyzer shows start/stop in this mode
+        fig.text(GRID_L, yf(ax_bot + 0.42), f"ST {fmt_freq7(start)}", **mono)
+        fig.text(GRID_R, yf(ax_bot + 0.42), f"SP {fmt_freq7(stop)}", ha="right", **mono)
+    else:
+        fig.text(GRID_L, yf(ax_bot + 0.42), f"CENTER {fmt_freq(s['cf'])}", **mono)
+        fig.text(GRID_R, yf(ax_bot + 0.42), f"SPAN {fmt_freq(s['span'])}", ha="right", **mono)
+    fig.text(GRID_L, yf(ax_bot + 0.63),
+             f"RBW {fmt_freq(s['rbw'])}   VBW {fmt_freq(s['vbw'])}   "
+             f"SWP {fmt_time(s['swp'])}", **{**mono, "fontsize": 9})
+    # status of the plotted traces, top right, like the analyzer's "A_write"
+    renderer = fig.canvas.get_renderer()
+    x = GRID_R                       # right-aligned against the grid's right edge
+    for t in "BA":
+        if t not in data:            # blank (not plotted) traces are not listed
+            continue
+        txt = fig.text(x, yf(0.735), f"{t}_{s['modes'][t]}", ha="right",
+                       **{**mono, "color": COLOURS[t]})
+        x -= txt.get_window_extent(renderer).width / fig.bbox.width + 0.02
+
+    if s["marker"] and None not in s["marker"][:2] and stop > start:
+        mf, ml, mode = s["marker"]
+        t = list(data)[0]
+        acp = s.get("acp")
+        if acp:   # ACP is measured on trace A; GRAPH mode puts the channel
+            # power in trace B (VIEW) and the analyzer's markers sit on B
+            t = "A" if "A" in data else t
+            if "B" in data and s["modes"].get("B") == "view":
+                t = "B"
+        if start <= mf <= stop and not acp:
+            i = round((mf - start) / (stop - start) * (n - 1))
+            # the marker belongs to the trace whose level matches the readout
+            if mode == 1:
+                t = min(data, key=lambda k: abs(levels[k][near_marker(levels[k], i, ml)] - ml))
+                i = near_marker(levels[t], i, ml)
+            ax.plot(i, levels[t][i], marker="D", color=COLOURS[t], ms=7,
+                    mfc="none", mew=1.5, zorder=4)
+        obw = s.get("obw")
+        if acp:
+            up, low, chsp, bw = acp
+            cf = s["cf"]
+            # as on the analyzer: markers on the upper (x) and lower (dot)
+            # adjacent channel frequencies, CF +- CH SPACE. The marker
+            # readout is a delta between them (MF = -2 x CH SPACE).
+            for fe, mk, ms in ((cf + chsp, "x", 9), (cf - chsp, "o", 6)):
+                if start <= fe <= stop:
+                    j = round((fe - start) / (stop - start) * (n - 1))
+                    ax.plot(j, levels[t][j], marker=mk, color=COLOURS[t], ms=ms,
+                            mew=1.8, zorder=4)
+            ca = COLOURS["A" if "A" in data else t]   # ACP is measured on A
+            ax.text(0.70, 0.95, f"ACPUP : {up:.2f} dB\nLOW   : {low:.2f} dB",
+                    transform=ax.transAxes, va="top", **{**mono, "color": ca})
+            lab = f"ACP CH SPACE {fmt_freq(chsp)}"   # BS is not shown on screen
+            ax.text(0.015, 0.95, lab, transform=ax.transAxes, va="top",
+                    **{**mono, "fontsize": 10})
+        elif obw and fc_none(obw):
+            # R3261/R3361: OBW? gives only the bandwidth. The rate (99 % by
+            # default, settable on the panel) can't be queried, so it is not
+            # shown. As on its screen: "OBW" + width top left, the delta marker
+            # readout top right, reference marker (x) on the lower band edge,
+            # delta marker on the upper edge, MF apart. The band's position is
+            # taken from the trace (equal power tails giving width ~ OBW).
+            _, bw, _ = obw
+            mid = obw_centre(levels[t], start, stop, bw)
+            if mid is not None:
+                for fe, mk, ms in ((mid - abs(mf) / 2, "x", 9), (mid + abs(mf) / 2, "D", 7)):
+                    if start <= fe <= stop:
+                        j = round((fe - start) / (stop - start) * (n - 1))
+                        ax.plot(j, levels[t][j], marker=mk, color=COLOURS[t], ms=ms,
+                                mfc="none", mew=1.5, zorder=4)
+            ax.text(0.015, 0.95, f"OBW\n{fmt_freq(bw)}",
+                    transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
+            ax.text(0.70, 0.95, f"dMKR {t}\n{fmt_freq7(abs(mf))}\n{ml:.2f} dB",
+                    transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
+        elif obw:
+            # U3641: OBW? gives percentage, OBW and Fc
+            pct, bw, fc = obw
+            for fe in (fc - bw / 2, fc + bw / 2):
+                if start <= fe <= stop:
+                    j = round((fe - start) / (stop - start) * (n - 1))
+                    ax.plot(j, levels[t][j], marker="D", color=COLOURS[t], ms=7,
+                            mfc="none", mew=1.5, zorder=4)
+            lines = [f"OBW {pct:.1f} %" if pct else "OBW", fmt_freq7(bw), f"Fc {fmt_freq7(fc)}"]
+            ax.text(0.70, 0.95, "\n".join(lines), transform=ax.transAxes,
+                    va="top", **{**mono, "color": COLOURS[t]})
+        elif mode == 2 and s.get("xdb") is not None:
+            # X dB down (REL): delta marker spans the band at the X dB points
+            xp = xdb_points(levels[t], start, stop, abs(mf))
+            if xp:
+                for fe in xp[:2]:
+                    x_ = (fe - start) / (stop - start) * (n - 1)
+                    ax.plot(x_, xp[2], marker="D", color=COLOURS[t], ms=7,
+                            mfc="none", mew=1.5, zorder=4)
+            xv = s["xdb"]
+            ax.text(0.70, 0.95, f"X dB DOWN {-abs(xv):.1f} dB\ndMKR {t}\n"
+                    f"{fmt_freq7(abs(mf))}\n{ml:.2f} dB",
+                    transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
+        else:
+            tag = "dMKR" if mode == 2 else ("CNT" if s.get("counter") else "MKR")
+            unit = "dB" if mode == 2 or s.get("mrel") else "dBm"   # REL: re. display line
+            if s.get("noise") in NOISE_UNIT:    # noise marker: density readout
+                unit = NOISE_UNIT[s["noise"]]
+            ax.text(0.70, 0.95, f"{tag} {t}\n{fmt_freq7(mf)}\n{ml:.2f} {unit}",
+                    transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
+
+    if s.get("power"):
+        avg = s["power"][1]
+        ax.text(0.015, 0.95, "POWER AVG" + (f"\n # {avg}" if avg else ""),
+                transform=ax.transAxes, va="top", **{**mono, "fontsize": 10})
+    # date/time top right, on the baseline of "Advantest"
+    fig.text(GRID_R, yf(0.245), time.strftime("%Y-%m-%d %H:%M"), ha="right",
+             **{**mono, "color": grid})
+    foot = f"V {__version__}" + (f"  ·  {callsign}" if callsign else "")
+    fig.text(GRID_R, 0.005, foot, ha="right", color=grid, family="monospace", fontsize=8)
+    if peaks:
+        draw_peaklist(fig, ax, peaks, yf, ax_bot + 0.95, mono, fg, grid,
+                      COLOURS[list(data)[0]], start, stop, n,
+                      levels[list(data)[0]])
+    fig.subplots_adjust(left=GRID_L, right=GRID_R, top=yf(AX_TOP), bottom=yf(ax_bot))
+    meta = {
+        "Software": f"{SCRIPT} {__version__}",
+        "Title": title or f"{s.get('model_label', '')} screen dump",
+        "Description": (f"model={s.get('model')} ({s.get('how', '?')}); "
+                        f"cf={s.get('cf')} span={s.get('span')} ref={s.get('ref')} "
+                        f"dbdiv={s.get('dbdiv')} ndiv={s.get('ndiv')} dv={s.get('dv')} "
+                        f"tp={s.get('tp')} tpf={s.get('tpf')} modes={s.get('modes')} "
+                        f"marker={s.get('marker')} counter={s.get('counter')} obw={s.get('obw')} "
+                        f"peaklist={s.get('peaklist')} xdb={s.get('xdb')} acp={s.get('acp')} "
+                        f"noise={s.get('noise')} window={s.get('window')} dline={s.get('dline')} "
+                        f"power={s.get('power')}"),
+        "Creation Time": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    fig.savefig(base + ".png", dpi=150, facecolor=bg, metadata=meta)
+    plt.close(fig)
+
+
+def main():
+    p = argparse.ArgumentParser(
+        description=f"Advantest R3261/R3361/U3641/R3272 screen capture over GPIB ({__version__})")
+    p.add_argument("--version", action="version", version=f"{SCRIPT} {__version__}")
+    p.add_argument("address", type=int, help="analyzer GPIB address")
+    p.add_argument("-r", "--resource", default=None,
+                   help="full VISA resource name instead of GPIB0::<address>::INSTR "
+                        "(other board, other adapter); address is still used for "
+                        "the ADDRESS_MODEL table")
+    p.add_argument("--backend", default="",
+                   help='pyvisa backend, e.g. "@py" for pyvisa-py (needed for Prologix/AR488)')
+    p.add_argument("-t", "--traces", default="auto",
+                   help="A, B, AB or auto (= every trace not set to BLANK)")
+    p.add_argument("-s", "--single", action="store_true",
+                   help="take one single sweep before reading, then restore trigger mode")
+    p.add_argument("-o", "--out", default=None, help="output base name (no extension)")
+    p.add_argument("--title", default=None, help="text line shown under ATT")
+    p.add_argument("-m", "--model", type=str.upper, choices=sorted(MODELS),
+                   help="analyzer model; default: detect from marker, then address table")
+    p.add_argument("--csv", action="store_true",
+                   help="also write a CSV of frequency/level per trace")
+    p.add_argument("--call", default=CALLSIGN, metavar="TEXT",
+                   help=f"text in the bottom right corner (default {CALLSIGN!r}, '' = none)")
+    p.add_argument("--no-brand", action="store_true",
+                   help="leave out the red 'Advantest' text top left")
+    p.add_argument("--keep-blank", action="store_true",
+                   help="also plot traces that are set to BLANK")
+    a = p.parse_args()
+
+    traces = a.traces.upper()
+    if traces != "AUTO" and not set(traces) <= {"A", "B"}:
+        sys.exit("--traces must be A, B, AB or auto")
+    known = a.model or ADDRESS_MODEL.get(a.address)
+    s, data = acquire(a.address, "auto" if traces == "AUTO" else traces,
+                      a.single, a.keep_blank, known, a.resource, a.backend)
+    s["model"], how = choose_model(s, data, a.address, a.model)
+    s["how"] = how
+    s["ndiv"] = MODELS[s["model"]]["ndiv"](s)
+    # R3261 and R3361 share the same scale, so detection can't tell them apart
+    if how not in ("given", "address table"):
+        s["model_label"] = "R3261 / R3361" if s["model"] in ("R3261", "R3361") else s["model"]
+    else:
+        s["model_label"] = s["model"]
+    # default file name starts with the model, e.g. U3641_20261208_144012.png
+    base = a.out or time.strftime(f"{s['model']}_%Y%m%d_%H%M%S")
+    render(s, data, base, a.title, not a.no_brand, a.csv, a.call)
+    saved = f"{base}.png" + (f" and {base}.csv" if a.csv else "")
+    print(f"{SCRIPT} {__version__}: saved {saved}  (traces {''.join(data)}, {s['model']} - {how})")
+
+
+if __name__ == "__main__":
+    main()

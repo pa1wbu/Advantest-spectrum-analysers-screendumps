@@ -1,0 +1,45 @@
+# Advantest spectrum analyser screen dumps
+
+`advantest_screen_dump.py` rebuilds the screen of an Advantest spectrum
+analyser as a PNG (and optionally a CSV) from ordinary GPIB queries. It does
+not use the analyser's plotter output, so it works with a controller-side
+adapter such as the Keysight 82357B.
+
+Current version: **0.9.29**
+
+| Model | Status |
+|-------|--------|
+| R3261 | works (all scales, marker, counter, OBW, display line) |
+| U3641 | works (all scales and measurement functions) |
+| R3272 | basic support: traces A/B, marker, scale |
+| R3361 | expected to work (same as R3261), not yet tested |
+
+## Quick start
+
+```
+pip install pyvisa matplotlib
+python advantest_screen_dump.py 27           # GPIB address 27
+python advantest_screen_dump.py 27 --csv     # also write the trace data
+```
+
+You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
+
+## Documentation
+
+The HowTo for testers, in English and French, is in [`docs/`](docs/):
+
+- [advantest_screen_dump_HowTo.pdf](docs/advantest_screen_dump_HowTo.pdf)
+- [advantest_screen_dump_HowTo_FR.pdf](docs/advantest_screen_dump_HowTo_FR.pdf)
+
+It covers usage, the measurement functions, model detection, how to test,
+what to report back, and what is still to be tested.
+
+## Acknowledgements
+
+Thanks to Jan PA0JMY for testing R3272 support.
+
+## Licence
+
+BSD 2-Clause, see [LICENSE](LICENSE).
+
+PA1WBU
