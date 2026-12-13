@@ -26,10 +26,11 @@ You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
 
 ## Documentation
 
-The HowTo for testers, in English and French, is in [`docs/`](docs/):
+The HowTo for testers, in English, French and Dutch, is in [`docs/`](docs/):
 
 - [advantest_screen_dump_HowTo.pdf](docs/advantest_screen_dump_HowTo.pdf)
 - [advantest_screen_dump_HowTo_FR.pdf](docs/advantest_screen_dump_HowTo_FR.pdf)
+- [advantest_screen_dump_HowTo_DU.pdf](docs/advantest_screen_dump_HowTo_DU.pdf)
 
 It covers usage, the measurement functions, model detection, how to test,
 what to report back, and what is still to be tested.
