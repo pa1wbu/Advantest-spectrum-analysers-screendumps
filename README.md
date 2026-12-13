@@ -10,12 +10,15 @@ needs serial poll. Only the Keysight 82357B has been tested.
 
 Current version: **0.9.29**
 
+Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
+U3641, and R3272 (early support).
+
 | Model | Status |
 |-------|--------|
-| R3261 | works (all scales, marker, counter, OBW, display line) |
-| U3641 | works (all scales and measurement functions) |
-| R3272 | basic support: traces A/B, marker, scale |
-| R3361 | expected to work (same as R3261), not yet tested |
+| R3261A / R3261B | supported (all scales, marker, counter, OBW, display line) |
+| R3361A / R3361B | supported (same command set and scale as the R3261) |
+| U3641 | supported (all scales and measurement functions) |
+| R3272 | early support: traces A/B, marker, scale |
 
 ## Non-SCPI instruments
 
