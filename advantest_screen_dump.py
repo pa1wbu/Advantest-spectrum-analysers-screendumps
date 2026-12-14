@@ -1,6 +1,6 @@
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.33 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.34 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -125,7 +125,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.33"
+__version__ = "0.9.34"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -190,6 +190,15 @@ def fmt_freq7(f):
             v = f / div
             ints = len(str(int(abs(v)))) if abs(v) >= 1 else 1
             return f"{v:.{max(0, 7 - ints)}f} {unit}"
+
+
+def fmt_peak_freq(f):
+    """Peak list frequency as on the U3641 screen: 1 kHz resolution, unit
+    per entry, numbers right-aligned (1.000031 GHz, 999.969 MHz, 30.009 MHz;
+    photos at 2 MHz span, 14 Dec 2026)."""
+    for div, unit, dec in ((1e9, "GHz", 6), (1e6, "MHz", 3), (1e3, "kHz", 0)):
+        if abs(f) >= div or div == 1e3:
+            return f"{f / div:>9.{dec}f} {unit}"
 
 
 def fmt_time(t):
@@ -810,7 +819,7 @@ def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n
             if first + k == 1:
                 fig.patches.append(Rectangle((x0 - 0.005, y - 0.006), 0.43, 0.21 / fig.get_figheight(),
                                              transform=fig.transFigure, color=hilite, zorder=0))
-            fig.text(x0, y, f"{first + k:>2}:  {fmt_freq7(f):<16} {l:7.2f} dBm",
+            fig.text(x0, y, f"{first + k:>2}:  {fmt_peak_freq(f):<16} {l:7.2f} dBm",
                      **{**small, "color": colour if first + k == 1 else fg})
     f1, l1 = peaks[0]
     if start <= f1 <= stop:
