@@ -26,6 +26,7 @@ Captured with `--single`; trace A in MAX HOLD except for the peak list.
 | [U3641_ACP_GRAPH_FM.png](U3641_ACP_GRAPH_FM.png) ([CSV](U3641_ACP_GRAPH_FM.csv)) | ACP GRAPH: channel power (dB re. total) in trace B, delta marker on B at −26 kHz |
 | [U3641_XdB_down_FM.png](U3641_XdB_down_FM.png) ([CSV](U3641_XdB_down_FM.csv)) | X dB down (3 dB): width and markers at the 3 dB points |
 | [U3641_peak_list_FM.png](U3641_peak_list_FM.png) ([CSV](U3641_peak_list_FM.csv)) | Peak list (6): half-height graticule at 20 dB/div with the table, as on the screen; trace A in WRITE shows the FM sidebands |
+| [U3641_peak_list_FM_100kHz_span.png](U3641_peak_list_FM_100kHz_span.png) ([CSV](U3641_peak_list_FM_100kHz_span.csv)) | Peak list (9) at 1 GHz, 100 kHz span, RBW 1 kHz, FM with 10 kHz modulation and 25 kHz deviation: the separate Bessel lines 10 kHz apart, carrier almost suppressed (index 2.5). At this span the frequencies have 100 Hz resolution, as on the screen |
 
 ## R3261
 
