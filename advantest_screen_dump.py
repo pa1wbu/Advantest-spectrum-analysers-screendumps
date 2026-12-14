@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.38 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.39 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -152,7 +152,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.38"
+__version__ = "0.9.39"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -661,13 +661,14 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
     s["refofs"] = s["frofs"] = None
     # reference level offset: RL?, the trace and the marker already include it;
     # the U3641 screen shows "REF OFS 10.0 dB" top left in the graticule. RO?
-    # is in both manuals (U3641 answer '1, 000010.0E+0'). Frequency offset
-    # (U3641 FROFS?) is kept in the CSV only (screen look not seen yet).
+    # is in both manuals (U3641 answer '1, 000010.0E+0'). Frequency offset:
+    # CF?, FA?/FB? and MF? already include it (U3641 test, 100 MHz offset);
+    # shown top left as "FOFS" on the U3641. U3641 FROFS?, R3261/R3361 FO?
+    # (manual: 1=ON/0=OFF + frequency).
     queries = []
     if guess in ("R3261", "R3361", "U3641"):
         queries.append(("refofs", "RO?"))
-    if guess == "U3641":
-        queries.append(("frofs", "FROFS?"))
+        queries.append(("frofs", "FROFS?" if guess == "U3641" else "FO?"))
     for key, cmd in queries:
         r = try_query(sa, q, cmd)
         if r is None:
@@ -1005,10 +1006,21 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                     xytext=(0, -left_y[0]), textcoords="offset points", va=va, **kw)
         left_y[0] += (txt.count("\n") + 1) * kw.get("fontsize", 11) * 1.25 + 6
 
-    if s.get("refofs") is not None:      # as on the screen: the R3261/R3361
-        # say "REF OFFSET", the U3641 "REF OFS" (photos, 14 Dec 2026)
-        lab = "REF OFS" if s.get("model") == "U3641" else "REF OFFSET"
-        left_text(f"{lab}\n {s['refofs']:.1f} dB", **{**mono, "fontsize": 10})
+    # level and frequency offset, labelled as on each screen (photos, 14 Dec
+    # 2026). U3641: "REF OFS" then "FOFS 100.000 MHz". R3261/R3361: the
+    # left column shows "FREQ OFS 100.0000 MHz" then "REF OFST" ("REF OFFSET"
+    # at the top is only the data-entry area, like "DSPL LINE").
+    u36 = s.get("model") == "U3641"
+    offs = []
+    if s.get("refofs") is not None:
+        offs.append(("REF OFS" if u36 else "REF OFST", f"{s['refofs']:.1f} dB"))
+    if s.get("frofs") is not None:
+        f6 = s["frofs"] / 1e6
+        offs.append(("FOFS", f"{f6:.3f} MHz") if u36 else ("FREQ OFS", f"{f6:.4f} MHz"))
+    if not u36:
+        offs.reverse()                   # R3261: FREQ OFS above REF OFST
+    for lab, val in offs:
+        left_text(f"{lab}\n {val}", **{**mono, "fontsize": 10})
     if brand:
         fig.text(GRID_L, yf(0.245), "Advantest", color=th["brand"], family="sans-serif",
                  fontsize=15, fontweight="bold")
