@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.40 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.41 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -152,7 +152,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.40"
+__version__ = "0.9.41"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -1021,12 +1021,16 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
         offs.reverse()                   # R3261: FREQ OFS above REF OFST
     for lab, val in offs:
         left_text(f"{lab}\n {val}", **{**mono, "fontsize": 10})
+    # "Advantest R3261" on one line, as on the front panel; --no-brand: model only
+    x_model = GRID_L
     if brand:
-        fig.text(GRID_L, yf(0.245), "Advantest", color=th["brand"], family="sans-serif",
-                 fontsize=15, fontweight="bold")
+        bt = fig.text(GRID_L, yf(0.245), "Advantest", color=th["brand"], family="sans-serif",
+                      fontsize=15, fontweight="bold")
+        x_model += (bt.get_window_extent(fig.canvas.get_renderer()).width
+                    / fig.bbox.width + 0.008)
     if s.get("model_label"):
-        fig.text(GRID_L, yf(0.476), s["model_label"], color=th["brand"] if brand else fg,
-                 family="sans-serif", fontsize=11)
+        fig.text(x_model, yf(0.245), s["model_label"], color=th["brand"] if brand else fg,
+                 family="sans-serif", fontsize=15)
     fig.text(GRID_L, yf(0.735), f"REF {ref:.1f} {unit}", **mono)
     fig.text(GRID_L, yf(0.945), f"{dbdiv:g} dB/", **mono)
     if s.get("att") is not None:
