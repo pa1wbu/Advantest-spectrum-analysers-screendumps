@@ -1,6 +1,6 @@
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.34 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.35 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -125,7 +125,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.34"
+__version__ = "0.9.35"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -192,13 +192,20 @@ def fmt_freq7(f):
             return f"{v:.{max(0, 7 - ints)}f} {unit}"
 
 
-def fmt_peak_freq(f):
-    """Peak list frequency as on the U3641 screen: 1 kHz resolution, unit
-    per entry, numbers right-aligned (1.000031 GHz, 999.969 MHz, 30.009 MHz;
-    photos at 2 MHz span, 14 Dec 2026)."""
-    for div, unit, dec in ((1e9, "GHz", 6), (1e6, "MHz", 3), (1e3, "kHz", 0)):
-        if abs(f) >= div or div == 1e3:
-            return f"{f / div:>9.{dec}f} {unit}"
+def fmt_peak_freq(f, span=None):
+    """Peak list frequency: unit per entry, numbers right-aligned. Screen at
+    2 MHz span: 1 kHz steps (1.000031 GHz, 999.969 MHz, 30.009 MHz),
+    100 kHz span: 100 Hz steps (999.9901 MHz, 1.0000099 GHz). PEAKLIST?
+    gets finer at narrower spans (100 kHz: 100 Hz, 20 kHz: 10 Hz), so the
+    resolution follows the span: the decade at or below span / 1000."""
+    import math
+    res = 1e3
+    if span and span > 0:
+        res = 10 ** math.floor(math.log10(span / 1000))
+    for div, unit in ((1e9, "GHz"), (1e6, "MHz"), (1e3, "kHz"), (1, "Hz")):
+        if abs(f) >= div or div == 1:
+            dec = max(0, round(math.log10(div / res)))
+            return f"{f / div:.{dec}f} {unit}"
 
 
 def fmt_time(t):
@@ -804,6 +811,9 @@ def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n
     """Table under the graticule like the analyzer's PEAK LIST (N); all
     entries, two columns of up to 10 rows. Entry 1 highlighted and marked."""
     from matplotlib.patches import Rectangle
+    ftxt = [fmt_peak_freq(f, stop - start) for f, _ in peaks]
+    fw = max(len(t) for t in ftxt)      # right-aligned, as on the screen
+    fcol = {round(f): t.rjust(fw) for (f, _), t in zip(peaks, ftxt)}
     fig.text(0.5, yf(y0), f"PEAK LIST ({len(peaks)})", ha="center",
              **{**mono, "color": colour, "fontweight": "bold"})
     rows = 10 if len(peaks) > 10 else len(peaks)
@@ -819,7 +829,7 @@ def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n
             if first + k == 1:
                 fig.patches.append(Rectangle((x0 - 0.005, y - 0.006), 0.43, 0.21 / fig.get_figheight(),
                                              transform=fig.transFigure, color=hilite, zorder=0))
-            fig.text(x0, y, f"{first + k:>2}:  {fmt_peak_freq(f):<16} {l:7.2f} dBm",
+            fig.text(x0, y, f"{first + k:>2}:  {fcol[round(f)]:<16} {l:7.2f} dBm",
                      **{**small, "color": colour if first + k == 1 else fg})
     f1, l1 = peaks[0]
     if start <= f1 <= stop:
