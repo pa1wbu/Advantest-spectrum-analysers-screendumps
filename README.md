@@ -8,7 +8,7 @@ properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
 needs serial poll. Only the Keysight 82357B has been tested.
 
-Current version: **0.9.36**
+Current version: **0.9.37**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support).
@@ -49,7 +49,8 @@ For signals that change from sweep to sweep (modulation, noise), capture with
 
 Levels are shown in the unit set on the analyser (dBm, dBmV, dBµV, dBµV EMF,
 dBpW on the R3261/R3361 and U3641); the linear units (V, W) and dB are refused
-with a message. The R3272 is always labelled dBm.
+with a message. The R3272 is always labelled dBm. A U3641 reference level offset
+is shown as "REF OFS" top left in the graticule, as on its screen (from 0.9.37).
 
 Repeated captures (from 0.9.36):
 

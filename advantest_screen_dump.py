@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.36 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.37 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -152,7 +152,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.36"
+__version__ = "0.9.37"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -345,6 +345,18 @@ def single_sweep(sa, q, swp):
     else:
         print("warning: no sweep-end status seen, reading trace anyway")
     return trig
+
+
+def parse_onoff(r):
+    """U3641 offset answers, e.g. REFOFS? '1, 000010.0E+0' (on, 10 dB) or
+    FROFS? '0  0000000000000E+0' (off). Returns the value when on, else None."""
+    m = re.match(r"\s*([01])[\s,]+([-+0-9.Ee]+)", r or "")
+    if not m or m.group(1) != "1":
+        return None
+    try:
+        return float(m.group(2))
+    except ValueError:
+        return None
 
 
 def try_query(sa, q, cmd, timeout_ms=1500):
@@ -646,6 +658,17 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
                      "Select one of those on the analyser and capture again.")
         elif code in LEVEL_UNIT:
             s["unit"] = LEVEL_UNIT[code]
+    s["refofs"] = s["frofs"] = None
+    if guess == "U3641":
+        # reference level offset: RL?, the trace and the marker already include
+        # it; the screen shows "REF OFS 10.0 dB" top left in the graticule.
+        # Frequency offset is kept in the CSV only (screen look not seen yet).
+        for key, cmd in (("refofs", "REFOFS?"), ("frofs", "FROFS?")):
+            r = try_query(sa, q, cmd)
+            if r is None:
+                sa.write("S2")
+            else:
+                s[key] = parse_onoff(r)
     modes, s["modes"] = {}, {}
     for t in "AB":
         r = q(f"T{t}?")
@@ -970,6 +993,15 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
         sp.set_color(fg)
 
     mono = dict(color=fg, family="monospace", fontsize=11)
+    left_y = [0.0]     # top-left text blocks in the graticule, stacked downwards
+
+    def left_text(txt, transform=None, va="top", **kw):
+        ax.annotate(txt, xy=(0.015, 0.95), xycoords="axes fraction",
+                    xytext=(0, -left_y[0]), textcoords="offset points", va=va, **kw)
+        left_y[0] += (txt.count("\n") + 1) * kw.get("fontsize", 11) * 1.25 + 6
+
+    if s.get("refofs") is not None:      # U3641, as on its screen
+        left_text(f"REF OFS\n {s['refofs']:.1f} dB", **{**mono, "fontsize": 10})
     if brand:
         fig.text(GRID_L, yf(0.245), "Advantest", color=th["brand"], family="sans-serif",
                  fontsize=15, fontweight="bold")
@@ -1031,7 +1063,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                     color=cb, ms=9, mew=1.8, zorder=4, clip_on=False)
             j = round((s["cf"] + mf - start) / (stop - start) * (n - 1))
             ax.plot(j, levels["B"][j], marker="o", color=cb, ms=6, zorder=4)
-            ax.text(0.015, 0.95, f"ACP GRAPH\nMKR \u0394 {fmt_freq(mf)}",
+            left_text(f"ACP GRAPH\nMKR \u0394 {fmt_freq(mf)}",
                     transform=ax.transAxes, va="top", **{**mono, "fontsize": 10})
             ax.text(0.70, 0.95, f"dMKR B\n{fmt_freq7(mf)}\n{ml:.2f} dB",
                     transform=ax.transAxes, va="top", **{**mono, "color": cb})
@@ -1050,7 +1082,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
             ax.text(0.70, 0.95, f"ACPUP : {up:.2f} dB\nLOW   : {low:.2f} dB",
                     transform=ax.transAxes, va="top", **{**mono, "color": ca})
             lab = f"ACP CH SPACE {fmt_freq(chsp)}"   # BS is not shown on screen
-            ax.text(0.015, 0.95, lab, transform=ax.transAxes, va="top",
+            left_text(lab, transform=ax.transAxes, va="top",
                     **{**mono, "fontsize": 10})
         elif obw and fc_none(obw):
             # R3261/R3361: OBW? gives only the bandwidth. The rate (99 % by
@@ -1067,7 +1099,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                         j = round((fe - start) / (stop - start) * (n - 1))
                         ax.plot(j, levels[t][j], marker=mk, color=COLOURS[t], ms=ms,
                                 mfc="none", mew=1.5, zorder=4)
-            ax.text(0.015, 0.95, f"OBW\n{fmt_freq(bw)}",
+            left_text(f"OBW\n{fmt_freq(bw)}",
                     transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
             ax.text(0.70, 0.95, f"dMKR {t}\n{fmt_freq7(abs(mf))}\n{ml:.2f} dB",
                     transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
@@ -1104,7 +1136,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
 
     if s.get("power"):
         avg = s["power"][1]
-        ax.text(0.015, 0.95, "POWER AVG" + (f"\n # {avg}" if avg else ""),
+        left_text("POWER AVG" + (f"\n # {avg}" if avg else ""),
                 transform=ax.transAxes, va="top", **{**mono, "fontsize": 10})
     # date/time top right, on the baseline of "Advantest"
     fig.text(GRID_R, yf(0.245), s.get("captured", now)[:16], ha="right",

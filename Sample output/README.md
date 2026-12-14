@@ -11,6 +11,7 @@ redrawn with `--from-csv` from the CSV next to them.
 | [U3641_channel_power_GPS_L1.png](U3641_channel_power_GPS_L1.png) | Channel power of a GPS L1 simulation from an Anritsu MG3700A (set to −30 dBm): shaded measurement window, “POWER AVG # 100”, readout in dBm/Hz and the result in dBm at the display line |
 | [U3641_display_line_REL_marker.png](U3641_display_line_REL_marker.png) | Display line on, marker readout relative to it (REL, in dB) |
 | [U3641_dBuV_display_line_REL_marker.png](U3641_dBuV_display_line_REL_marker.png) ([CSV](U3641_dBuV_display_line_REL_marker.csv)) | Level unit dBµV: REF 111.1 dBµV, display line at 61.1 dBµV, marker 45.33 dB REL on the 106.43 dBµV peak |
+| [U3641_reference_level_offset.png](U3641_reference_level_offset.png) ([CSV](U3641_reference_level_offset.csv)) | Reference level offset 10 dB: REF 19.0 dBm and marker 9.29 dBm include the offset, “REF OFS 10.0 dB” top left as on the screen |
 | [U3641_5dB_div.png](U3641_5dB_div.png) | 1 GHz carrier at 5 dB/div |
 | [U3641_1dB_div.png](U3641_1dB_div.png) | The same carrier at 1 dB/div |
 | [U3641_traces_A_B_write.png](U3641_traces_A_B_write.png) | Traces A and B both in WRITE (0–3.2 GHz); the seam where they start to differ is the sweep moving on between the two trace reads |
