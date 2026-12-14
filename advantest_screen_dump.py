@@ -1,6 +1,33 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# BSD 2-Clause License
+#
+# Copyright (c) 2026, Wilko Bulte, PA1WBU
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice, this
+#    list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.35 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.36 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -125,7 +152,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.35"
+__version__ = "0.9.36"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -476,7 +503,14 @@ def detect_acp_graph(s, data, levels, start, stop):
     lv = levels["B"]
     return any(abs(lv[j] - ml) <= 0.3 for j in (i - 1, i, i + 1) if 0 <= j < n)
 
-NOISE_UNIT = {1: "dBm/Hz", 2: "dBuV/Hz", 3: "dBc/Hz"}
+NOISE_UNIT = {1: "dBm/Hz", 2: "dBµV/Hz", 3: "dBc/Hz"}
+
+# UN? (also UNIT?, AUNITS?) on the R3261/R3361 and the U3641, checked on both
+# (14 Dec 2026). Codes 0-4 are the same on both; the level scale, REF, marker,
+# display line and peak list all follow the active unit. The linear units
+# (U3641 5 = V, 6 = W) and the R3261's 5 = dB are not drawn.
+LEVEL_UNIT = {0: "dBm", 1: "dBmV", 2: "dBµV", 3: "dBµV EMF", 4: "dBpW"}
+UNIT_REFUSED = {"R3261": {5: "dB"}, "R3361": {5: "dB"}, "U3641": {5: "V", 6: "W"}}
 
 
 def read_u3641_extras(sa, q, s):
@@ -512,7 +546,7 @@ def power_kind(s, pw):
     density; the result is the mean level per RBW). Else just 'POWER'."""
     import math
     ml = s["marker"][1] if s.get("marker") else None
-    if ml is None or s["noise"] != 1:
+    if ml is None or s["noise"] not in (1, 2):    # dBm/Hz or dBuV/Hz
         return "POWER"
     for bw, name in ((s["window"][1] - s["window"][0] if s["window"] else None, "CH POWER"),
                      (s["span"], "TOTAL POWER"),
@@ -554,6 +588,9 @@ def read_peaklist(sa, q):
     return peaks or None
 
 
+_QUIET = {}    # messages already shown in this run (--repeat)
+
+
 def _acquire(sa, q, traces, single, keep_blank=False, known=None):
     sa.write("DL0")   # CR LF + EOI: ends ASCII and binary reads
     sa.write("HD0")   # headers off
@@ -589,10 +626,26 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
         "swp": num(q("SW?")),
         "att": num(q("AT?")),
     })
-    r = try_query(sa, q, "DV?")           # R3261 display divisions; not on all models
-    s["dv"] = int(num(r) or 0) if r is not None else None
-    if r is None:
-        sa.write("S2")
+    guess = s["probe"] or known
+    if guess == "U3641":
+        s["dv"] = None    # U3641: DV? is not divisions (last data entry value)
+    else:
+        r = try_query(sa, q, "DV?")       # R3261 display divisions; not on all models
+        s["dv"] = int(num(r) or 0) if r is not None else None
+        if r is None:
+            sa.write("S2")
+    s["unit"] = "dBm"
+    if guess in ("R3261", "R3361", "U3641"):   # R3272: unit codes unknown, not asked
+        r = try_query(sa, q, "UN?")
+        code = int(num(r)) if r is not None and num(r) is not None else None
+        if r is None:
+            sa.write("S2")
+        elif code in UNIT_REFUSED.get(guess, {}):
+            sys.exit(f"the level unit is set to {UNIT_REFUSED[guess][code]}: only the "
+                     f"log units ({', '.join(LEVEL_UNIT.values())}) are supported. "
+                     "Select one of those on the analyser and capture again.")
+        elif code in LEVEL_UNIT:
+            s["unit"] = LEVEL_UNIT[code]
     modes, s["modes"] = {}, {}
     for t in "AB":
         r = q(f"T{t}?")
@@ -609,8 +662,9 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
     if not keep_blank:
         skipped = [t for t in wanted if modes[t] == 2]
         wanted = [t for t in wanted if modes[t] != 2]
-        if skipped:
+        if skipped and _QUIET.get("blank") != skipped:   # once per run, not per capture
             print(f"skipping blank trace(s): {', '.join(skipped)}")
+            _QUIET["blank"] = skipped
     if not wanted:
         sys.exit("nothing to plot: all requested traces are BLANK (use --keep-blank)")
 
@@ -807,7 +861,7 @@ def xdb_points(lv, start, stop, width_hz):
 
 
 def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n, lv,
-                  hilite="#3a3018"):
+                  hilite="#3a3018", unit="dBm"):
     """Table under the graticule like the analyzer's PEAK LIST (N); all
     entries, two columns of up to 10 rows. Entry 1 highlighted and marked."""
     from matplotlib.patches import Rectangle
@@ -829,7 +883,7 @@ def draw_peaklist(fig, ax, peaks, yf, y0, mono, fg, grid, colour, start, stop, n
             if first + k == 1:
                 fig.patches.append(Rectangle((x0 - 0.005, y - 0.006), 0.43, 0.21 / fig.get_figheight(),
                                              transform=fig.transFigure, color=hilite, zorder=0))
-            fig.text(x0, y, f"{first + k:>2}:  {fcol[round(f)]:<16} {l:7.2f} dBm",
+            fig.text(x0, y, f"{first + k:>2}:  {fcol[round(f)]:<16} {l:7.2f} {unit}",
                      **{**small, "color": colour if first + k == 1 else fg})
     f1, l1 = peaks[0]
     if start <= f1 <= stop:
@@ -846,6 +900,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     ref, dbdiv = s["ref"], s["dbdiv"]
     freqs = [start + (stop - start) * i / (n - 1) for i in range(n)]
     levels = {t: levels_for(s["model"], s, pts)[0] for t, pts in data.items()}
+    unit = s.get("unit") or "dBm"     # active level unit (CSVs before 0.9.36: dBm)
     if s.get("acp"):
         s["acp"] = check_acp(s, levels, start, stop)
     s["acp_graph"] = (not s.get("acp") and not s.get("obw")
@@ -862,7 +917,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
             w = csv.writer(f)
             hdr = ["freq_Hz"]
             for t in data:
-                hdr += [f"{t}_dBm", f"{t}_raw"]
+                hdr += [f"{t}_level", f"{t}_raw"]    # level in s["unit"]
             w.writerow(hdr)
             for i, fr in enumerate(freqs):
                 row = [f"{fr:.1f}"]
@@ -898,12 +953,12 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     if s.get("dline") is not None and bottom <= s["dline"] <= ref:
         ax.axhline(s["dline"], color=th["dline"], ls=(0, (2, 2)), lw=1.0, zorder=2)
         if not s.get("power"):   # level of the display line, as the analyzer shows it
-            ax.text(8, s["dline"] + 0.15 * dbdiv, f"{s['dline']:.1f} dBm",
+            ax.text(8, s["dline"] + 0.15 * dbdiv, f"{s['dline']:.1f} {unit}",
                     ha="left", va="bottom", color=th["dline"], family="monospace",
                     fontsize=10, zorder=5)
-        if s.get("power"):   # the result as dBm (the screen only shows dBm/Hz)
+        if s.get("power"):   # the result in the level unit (the screen shows only /Hz)
             ax.text(8, s["power"][0] + 0.15 * dbdiv,
-                    f"{s['power'][2]} {s['power'][0]:.2f} dBm", ha="left", va="bottom",
+                    f"{s['power'][2]} {s['power'][0]:.2f} {unit}", ha="left", va="bottom",
                     color=th["dline"], family="monospace", fontsize=10, zorder=5)
     ax.set_xticks([i * (n - 1) / 10 for i in range(11)])
     ax.set_yticks([ref - i * dbdiv for i in range(ndiv + 1)])
@@ -921,7 +976,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     if s.get("model_label"):
         fig.text(GRID_L, yf(0.476), s["model_label"], color=th["brand"] if brand else fg,
                  family="sans-serif", fontsize=11)
-    fig.text(GRID_L, yf(0.735), f"REF {ref:.1f} dBm", **mono)
+    fig.text(GRID_L, yf(0.735), f"REF {ref:.1f} {unit}", **mono)
     fig.text(GRID_L, yf(0.945), f"{dbdiv:g} dB/", **mono)
     if s.get("att") is not None:
         fig.text(0.36, yf(0.735), f"ATT {s['att']:.0f} dB", **mono)
@@ -959,8 +1014,11 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
             i = round((mf - start) / (stop - start) * (n - 1))
             # the marker belongs to the trace whose level matches the readout
             if mode == 1:
-                t = min(data, key=lambda k: abs(levels[k][near_marker(levels[k], i, ml)] - ml))
-                i = near_marker(levels[t], i, ml)
+                # REL (display line on): the readout is relative to the line,
+                # so the marker sits at readout + display line on the trace
+                lm = ml + s["dline"] if s.get("mrel") and s.get("dline") is not None else ml
+                t = min(data, key=lambda k: abs(levels[k][near_marker(levels[k], i, lm)] - lm))
+                i = near_marker(levels[t], i, lm)
             ax.plot(i, levels[t][i], marker="D", color=COLOURS[t], ms=7,
                     mfc="none", mew=1.5, zorder=4)
         obw = s.get("obw")
@@ -1038,10 +1096,10 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                     transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
         else:
             tag = "dMKR" if mode == 2 else ("CNT" if s.get("counter") else "MKR")
-            unit = "dB" if mode == 2 or s.get("mrel") else "dBm"   # REL: re. display line
+            mu = "dB" if mode == 2 or s.get("mrel") else unit   # REL: re. display line
             if s.get("noise") in NOISE_UNIT:    # noise marker: density readout
-                unit = NOISE_UNIT[s["noise"]]
-            ax.text(0.70, 0.95, f"{tag} {t}\n{fmt_freq7(mf)}\n{ml:.2f} {unit}",
+                mu = NOISE_UNIT[s["noise"]]
+            ax.text(0.70, 0.95, f"{tag} {t}\n{fmt_freq7(mf)}\n{ml:.2f} {mu}",
                     transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
 
     if s.get("power"):
@@ -1055,7 +1113,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     fig.text(GRID_R, 0.005, foot, ha="right", color=grid, family="monospace", fontsize=8)
     if peaks:
         draw_peaklist(fig, ax, peaks, yf, ax_bot + 0.95, mono, fg, grid,
-                      COLOURS[list(data)[0]], start, stop, n, hilite=th["hilite"],
+                      COLOURS[list(data)[0]], start, stop, n, hilite=th["hilite"], unit=unit,
                       lv=
                       levels[list(data)[0]])
     fig.subplots_adjust(left=GRID_L, right=GRID_R, top=yf(AX_TOP), bottom=yf(ax_bot))
@@ -1120,7 +1178,8 @@ def _old_csv_settings(model, freqs, data, levels):
 
 def load_csv(path):
     """Read a CSV written with --csv: header line, settings line (0.9.30+),
-    column names, then freq_Hz, <t>_dBm, <t>_raw per point. Returns
+    column names, then freq_Hz, <t>_level (before 0.9.36 <t>_dBm), <t>_raw
+    per point. Returns
     (s, data, reduced) - reduced is True for an old CSV without settings."""
     head, settings = "", None
     with open(path, newline="") as f:
@@ -1143,7 +1202,8 @@ def load_csv(path):
         sys.exit(f"{path}: no trace data found")
     freqs = [float(r[0]) for r in body]
     data = {t: [int(float(r[cols.index(t + "_raw")])) for r in body] for t in traces}
-    levels = {t: [float(r[cols.index(t + "_dBm")]) for r in body] for t in traces}
+    lc = lambda t: cols.index(t + "_level") if t + "_level" in cols else cols.index(t + "_dBm")
+    levels = {t: [float(r[lc(t)]) for r in body] for t in traces}
     if settings:
         return settings, data, False
     # old CSV: "# advantest_screen_dump.py 0.9.26, R3272 (how), 2026-12-11 16:21:18"
@@ -1192,11 +1252,18 @@ def main():
                    help="output file type: png (default) or pdf")
     p.add_argument("--keep-blank", action="store_true",
                    help="also plot traces that are set to BLANK")
+    p.add_argument("--repeat", type=int, metavar="N", default=None,
+                   help="take N captures (0 = until Ctrl-C)")
+    p.add_argument("--interval", metavar="T", default=None,
+                   help="time from the start of one capture to the next, with "
+                        "a unit: e.g. 30s or 5m (only with --repeat)")
     a = p.parse_args()
 
     if a.from_csv:
         if a.csv:
             sys.exit("--csv cannot be combined with --from-csv")
+        if a.repeat is not None or a.interval is not None:
+            sys.exit("--repeat/--interval cannot be combined with --from-csv")
         s, data, reduced = load_csv(a.from_csv)
         if a.model:
             s["model"] = s["model_label"] = a.model
@@ -1215,6 +1282,28 @@ def main():
     traces = a.traces.upper()
     if traces != "AUTO" and not set(traces) <= {"A", "B"}:
         sys.exit("--traces must be A, B, AB or auto")
+    interval = parse_interval(a.interval) if a.interval is not None else 0.0
+    if a.repeat is None:
+        if a.interval is not None:
+            sys.exit("--interval needs --repeat N")
+        capture(a, traces, a.out)
+        return
+    if a.repeat < 0:
+        sys.exit("--repeat must be 0 (until Ctrl-C) or more")
+    repeat_captures(a, traces, a.repeat, interval)
+
+
+def parse_interval(text):
+    """'30s' or '5m' (also '1.5m') -> seconds. A bare number is refused, so a
+    typo can't silently turn minutes into seconds."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([sm])\s*", text or "", flags=re.I)
+    if not m:
+        sys.exit(f"--interval {text!r}: give a number with a unit, e.g. 30s or 5m")
+    return float(m.group(1)) * (60 if m.group(2).lower() == "m" else 1)
+
+
+def capture(a, traces, out):
+    """One capture: read the analyser, write the PNG/PDF (and CSV)."""
     known = a.model or ADDRESS_MODEL.get(a.address)
     s, data = acquire(a.address, "auto" if traces == "AUTO" else traces,
                       a.single, a.keep_blank, known, a.resource, a.backend)
@@ -1228,11 +1317,57 @@ def main():
         s["model_label"] = s["model"]
     # default file name starts with the model, e.g. U3641_20261208_144012.png
     s["captured"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    base = a.out or time.strftime(f"{s['model']}_%Y%m%d_%H%M%S")
+    base = out or time.strftime(f"{s['model']}_%Y%m%d_%H%M%S")
     render(s, data, base, a.title, not a.no_brand, a.csv, a.call,
            "light" if a.light else "dark", a.format)
     saved = f"{base}.{a.format}" + (f" and {base}.csv" if a.csv else "")
     print(f"{SCRIPT} {__version__}: saved {saved}  (traces {''.join(data)}, {s['model']} - {how})")
+
+
+def repeat_captures(a, traces, n, interval):
+    """N captures (0 = endless), started every `interval` seconds. Ctrl-C
+    doesn't break off a capture: the one in progress is finished and saved
+    (the analyser is returned to local after every capture), then it stops.
+    With -o NAME the files are NAME_0001, NAME_0002, ...; without -o each
+    file gets its own time stamp as usual."""
+    import signal
+    stop = {"now": False}
+
+    def on_ctrl_c(signum, frame):
+        if not stop["now"]:
+            print("\n^C: finishing the current capture, then stopping")
+        stop["now"] = True
+
+    old = signal.signal(signal.SIGINT, on_ctrl_c)
+    total = "Capturing until ^C" if n == 0 else f"{n} captures"
+    print(total + (f", every {interval:g} s" if interval else ", back to back")
+          + ("  -  ^C to terminate acquisition" if n == 0 else ""))
+    done = 0
+    slow_warned = False
+    last_stamp = None
+    try:
+        while not stop["now"] and (n == 0 or done < n):
+            t0 = time.monotonic()
+            done += 1
+            out = f"{a.out}_{done:04d}" if a.out else None
+            # time-stamped names have 1 s resolution: never reuse one
+            while not a.out and time.strftime("%Y%m%d_%H%M%S") == last_stamp:
+                time.sleep(0.05)
+            last_stamp = time.strftime("%Y%m%d_%H%M%S")
+            capture(a, traces, out)
+            if stop["now"] or (n and done >= n):
+                break
+            wait = interval - (time.monotonic() - t0)
+            if wait < 0 and interval and not slow_warned:
+                print(f"note: a capture takes longer than the interval ({interval:g} s); "
+                      "the next one starts right away")
+                slow_warned = True
+            end = time.monotonic() + max(wait, 0)
+            while not stop["now"] and time.monotonic() < end:   # short steps: ^C stays quick
+                time.sleep(min(0.2, end - time.monotonic()) if end > time.monotonic() else 0)
+    finally:
+        signal.signal(signal.SIGINT, old)
+    print(f"{done} capture{'s' if done != 1 else ''} saved")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
 needs serial poll. Only the Keysight 82357B has been tested.
 
-Current version: **0.9.35**
+Current version: **0.9.36**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support).
@@ -46,6 +46,20 @@ RBW/VBW/SWP, ATT, trace modes and measurement results.
 
 For signals that change from sweep to sweep (modulation, noise), capture with
 `--single` so the trace and the readouts come from the same sweep.
+
+Levels are shown in the unit set on the analyser (dBm, dBmV, dBµV, dBµV EMF,
+dBpW on the R3261/R3361 and U3641); the linear units (V, W) and dB are refused
+with a message. The R3272 is always labelled dBm.
+
+Repeated captures (from 0.9.36):
+
+```
+python advantest_screen_dump.py 27 --repeat 10 --interval 30s -o drift   # drift_0001 ... drift_0010
+python advantest_screen_dump.py 27 --repeat 0 --interval 5m              # until ^C
+```
+
+`--interval` takes a unit (`s` or `m`); without it the captures run back to
+back. Ctrl-C finishes the capture in progress before stopping.
 
 You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
 

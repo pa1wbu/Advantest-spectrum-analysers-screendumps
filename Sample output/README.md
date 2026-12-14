@@ -10,6 +10,7 @@ redrawn with `--from-csv` from the CSV next to them.
 |------|---------------|
 | [U3641_channel_power_GPS_L1.png](U3641_channel_power_GPS_L1.png) | Channel power of a GPS L1 simulation from an Anritsu MG3700A (set to −30 dBm): shaded measurement window, “POWER AVG # 100”, readout in dBm/Hz and the result in dBm at the display line |
 | [U3641_display_line_REL_marker.png](U3641_display_line_REL_marker.png) | Display line on, marker readout relative to it (REL, in dB) |
+| [U3641_dBuV_display_line_REL_marker.png](U3641_dBuV_display_line_REL_marker.png) ([CSV](U3641_dBuV_display_line_REL_marker.csv)) | Level unit dBµV: REF 111.1 dBµV, display line at 61.1 dBµV, marker 45.33 dB REL on the 106.43 dBµV peak |
 | [U3641_5dB_div.png](U3641_5dB_div.png) | 1 GHz carrier at 5 dB/div |
 | [U3641_1dB_div.png](U3641_1dB_div.png) | The same carrier at 1 dB/div |
 | [U3641_traces_A_B_write.png](U3641_traces_A_B_write.png) | Traces A and B both in WRITE (0–3.2 GHz); the seam where they start to differ is the sweep moving on between the two trace reads |
@@ -35,6 +36,7 @@ Captured with `--single`; trace A in MAX HOLD except for the peak list.
 | [R3261_1dB_div_display_line.png](R3261_1dB_div_display_line.png) | 30 MHz CAL signal at 1 dB/div, display line at −20 dBm, marker readout relative to it |
 | [R3261_10dB_div_12_divisions.png](R3261_10dB_div_12_divisions.png) | 10 dB/div with the 12-division display (DV1) |
 | [R3261_10dB_div_12_divisions_display_line.png](R3261_10dB_div_12_divisions_display_line.png) | The same with the display line at −75 dBm |
+| [R3261_dBuV_display_line_REL_marker.png](R3261_dBuV_display_line_REL_marker.png) ([CSV](R3261_dBuV_display_line_REL_marker.csv)) | Level unit dBµV: REF 107.0 dBµV (= 0 dBm), display line at 67.0 dBµV, marker 20.12 dB REL on the 87.1 dBµV peak |
 | [R3261_OBW_CW.png](R3261_OBW_CW.png) ([CSV](R3261_OBW_CW.csv)) | OBW on a 30 MHz carrier: “OBW” and the bandwidth top left, delta marker readout top right (the R3261 rate cannot be read over GPIB) |
 
 ## R3272
