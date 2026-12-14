@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.41 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.42 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -152,7 +152,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.41"
+__version__ = "0.9.42"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -959,9 +959,10 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     peaks = s.get("peaklist")
     # Peak list: like the analyzer, half-height graticule at double dB/div
     # (5 x 20 dB instead of 10 x 10 dB) with the list underneath.
-    AX_TOP, AX_H = 1.085, (3.3 if peaks else 5.215)
+    # 0.9.42: model on the "Advantest" line, so the header is 0.18 in lower
+    AX_TOP, AX_H = 0.905, (3.3 if peaks else 5.215)
     rows = min(len(peaks), 10) if peaks else 0
-    H = AX_TOP + AX_H + 0.95 + 0.52 + 0.21 * rows + 0.35 if peaks else 7.0
+    H = AX_TOP + AX_H + 0.95 + 0.52 + 0.21 * rows + 0.35 if peaks else 6.82
     yf = lambda d: 1 - d / H                     # inches from top -> fraction
     if peaks and ndiv % 2 == 0:
         ndiv, dbdiv = ndiv // 2, dbdiv * 2
@@ -1031,12 +1032,12 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     if s.get("model_label"):
         fig.text(x_model, yf(0.245), s["model_label"], color=th["brand"] if brand else fg,
                  family="sans-serif", fontsize=15)
-    fig.text(GRID_L, yf(0.735), f"REF {ref:.1f} {unit}", **mono)
-    fig.text(GRID_L, yf(0.945), f"{dbdiv:g} dB/", **mono)
+    fig.text(GRID_L, yf(0.555), f"REF {ref:.1f} {unit}", **mono)
+    fig.text(GRID_L, yf(0.765), f"{dbdiv:g} dB/", **mono)
     if s.get("att") is not None:
-        fig.text(0.36, yf(0.735), f"ATT {s['att']:.0f} dB", **mono)
+        fig.text(0.36, yf(0.555), f"ATT {s['att']:.0f} dB", **mono)
     if title:
-        fig.text(0.36, yf(0.945), title, **mono)
+        fig.text(0.36, yf(0.765), title, **mono)
     ax_bot = AX_TOP + AX_H
     # both frequency pairs: the R3261 shows START/STOP or CENTER/SPAN depending
     # on the last key pressed, which can't be queried, so the dump shows both:
@@ -1057,7 +1058,7 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
         if t not in data:            # blank (not plotted) traces are not listed
             continue
         mode = s.get("modes", {}).get(t)
-        txt = fig.text(x, yf(0.735), f"{t}_{mode}" if mode else t, ha="right",
+        txt = fig.text(x, yf(0.555), f"{t}_{mode}" if mode else t, ha="right",
                        **{**mono, "color": COLOURS[t]})
         x -= txt.get_window_extent(renderer).width / fig.bbox.width + 0.02
 
