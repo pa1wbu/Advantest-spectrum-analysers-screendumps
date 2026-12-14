@@ -4,6 +4,29 @@ Captures made with `advantest_screen_dump.py` on real analysers. The version
 is shown bottom right in each PNG. The measurement-function samples below were
 redrawn with `--from-csv` from the CSV next to them.
 
+## Redraw a sample yourself
+
+A CSV written with `--csv` holds the trace data and every setting read from
+the analyser (REF, scale, RBW/VBW/SWP, markers, measurement results, offsets,
+level unit). `--from-csv` draws the screen again from that file alone: no
+analyser, no GPIB adapter and no pyvisa needed, only Python with matplotlib.
+So you can try the script with the CSVs here before connecting anything, and
+an old capture can be redrawn later with a newer version of the script.
+
+```
+pip install matplotlib
+python advantest_screen_dump.py --from-csv U3641_OBW_FM.csv                  # U3641_OBW_FM.png
+python advantest_screen_dump.py --from-csv U3641_OBW_FM.csv -o obw_copy      # other file name
+python advantest_screen_dump.py --from-csv U3641_OBW_FM.csv --light --format pdf   # for print
+python advantest_screen_dump.py --from-csv U3641_OBW_FM.csv --title "FM test, 25 kHz dev"
+```
+
+The usual drawing options (`-o`, `--title`, `--call`, `--no-brand`, `--light`,
+`--format`) work the same as for a live capture. Without `-o` the picture gets
+the CSV's name, so a PNG next to the CSV is overwritten. CSVs from versions
+before 0.9.30 hold only the traces; they are redrawn without marker, settings
+and measurement results.
+
 ## U3641
 
 | File | What it shows |
