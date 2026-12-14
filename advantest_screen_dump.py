@@ -1,6 +1,6 @@
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.32 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.33 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -125,7 +125,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.32"
+__version__ = "0.9.33"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -206,10 +206,18 @@ def fmt_time(t):
 
 def parse_trace_mode(r):
     """TA?/TB? return trace mode #1 and #2. Seen on a real R3261 as two
-    digits run together ("02" = write + averaging); also accept "0,2"."""
+    digits run together ("02" = write + averaging); also accept "0,2".
+    The U3641 packs them into one integer: lower byte = mode, upper byte =
+    1 max hold / 2 averaging, so write + max hold comes back as 256."""
     parts = [p for p in re.split(r"[,\s]+", r.strip()) if p]
     if len(parts) >= 2:
         return int(float(parts[0])), int(float(parts[1]))
+    try:
+        v = int(float(parts[0]))
+    except (IndexError, ValueError):
+        v = None
+    if v is not None and v >= 256:
+        return v % 256, v // 256
     d = re.sub(r"\D", "", r)
     if len(d) >= 2:
         return int(d[-2]), int(d[-1])
@@ -428,6 +436,29 @@ def check_acp(s, levels, start, stop):
                 return s["acp"]
     return None
 
+
+
+def detect_acp_graph(s, data, levels, start, stop):
+    """U3641 ACP GRAPH: the channel power (dB re. the total) is put in trace
+    B (VIEW); B's first and last half channel stay at raw 0. The delta
+    marker sits on B, its reference is the top line (0 dB = total power) at
+    CF, so the delta level equals B's own value at the marker. Seen: B
+    -6.47 at -26 kHz, readout "MKR delta -26 kHz" top left of the screen."""
+    m = s.get("marker")
+    if (s.get("model") != "U3641" or not m or None in m[:2] or m[2] != 2
+            or "B" not in data or not str(s.get("modes", {}).get("B", "")).startswith("view")):
+        return False
+    raw = data["B"]
+    if raw[0] != 0 or raw[-1] != 0 or not any(raw):
+        return False
+    mf, ml, _ = m
+    fm = s["cf"] + mf
+    n = len(raw)
+    if not start <= fm <= stop:
+        return False
+    i = round((fm - start) / (stop - start) * (n - 1))
+    lv = levels["B"]
+    return any(abs(lv[j] - ml) <= 0.3 for j in (i - 1, i, i + 1) if 0 <= j < n)
 
 NOISE_UNIT = {1: "dBm/Hz", 2: "dBuV/Hz", 3: "dBc/Hz"}
 
@@ -798,6 +829,8 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     levels = {t: levels_for(s["model"], s, pts)[0] for t, pts in data.items()}
     if s.get("acp"):
         s["acp"] = check_acp(s, levels, start, stop)
+    s["acp_graph"] = (not s.get("acp") and not s.get("obw")
+                      and detect_acp_graph(s, data, levels, start, stop))
     ndiv = s["ndiv"]
 
     now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -876,12 +909,9 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     if title:
         fig.text(0.36, yf(0.945), title, **mono)
     ax_bot = AX_TOP + AX_H
-    if peaks:   # analyzer shows start/stop in this mode
-        fig.text(GRID_L, yf(ax_bot + 0.42), f"ST {fmt_freq7(start)}", **mono)
-        fig.text(GRID_R, yf(ax_bot + 0.42), f"SP {fmt_freq7(stop)}", ha="right", **mono)
-    else:
-        fig.text(GRID_L, yf(ax_bot + 0.42), f"CENTER {fmt_freq(s['cf'])}", **mono)
-        fig.text(GRID_R, yf(ax_bot + 0.42), f"SPAN {fmt_freq(s['span'])}", ha="right", **mono)
+    # also with the peak list: the screen keeps CF / SPAN (photo, 14 Dec 2026)
+    fig.text(GRID_L, yf(ax_bot + 0.42), f"CENTER {fmt_freq(s['cf'])}", **mono)
+    fig.text(GRID_R, yf(ax_bot + 0.42), f"SPAN {fmt_freq(s['span'])}", ha="right", **mono)
     if any(s.get(k) is not None for k in ("rbw", "vbw", "swp")):   # unknown in old CSVs
         fig.text(GRID_L, yf(ax_bot + 0.63),
                  f"RBW {fmt_freq(s.get('rbw'))}   VBW {fmt_freq(s.get('vbw'))}   "
@@ -915,7 +945,20 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
             ax.plot(i, levels[t][i], marker="D", color=COLOURS[t], ms=7,
                     mfc="none", mew=1.5, zorder=4)
         obw = s.get("obw")
-        if acp:
+        if s.get("acp_graph"):
+            # as on the screen: reference (x) on the top line at CF (0 dB =
+            # total power), delta marker (dot) on B; "MKR delta" + the channel
+            # offset top left, the usual delta readout top right
+            cb = COLOURS["B"]
+            ax.plot((s["cf"] - start) / (stop - start) * (n - 1), ref, marker="x",
+                    color=cb, ms=9, mew=1.8, zorder=4, clip_on=False)
+            j = round((s["cf"] + mf - start) / (stop - start) * (n - 1))
+            ax.plot(j, levels["B"][j], marker="o", color=cb, ms=6, zorder=4)
+            ax.text(0.015, 0.95, f"ACP GRAPH\nMKR \u0394 {fmt_freq(mf)}",
+                    transform=ax.transAxes, va="top", **{**mono, "fontsize": 10})
+            ax.text(0.70, 0.95, f"dMKR B\n{fmt_freq7(mf)}\n{ml:.2f} dB",
+                    transform=ax.transAxes, va="top", **{**mono, "color": cb})
+        elif acp:
             up, low, chsp, bw = acp
             cf = s["cf"]
             # as on the analyzer: markers on the upper (x) and lower (dot)

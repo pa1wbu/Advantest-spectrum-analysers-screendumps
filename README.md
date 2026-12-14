@@ -8,7 +8,7 @@ properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
 needs serial poll. Only the Keysight 82357B has been tested.
 
-Current version: **0.9.32**
+Current version: **0.9.33**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support).
@@ -17,7 +17,7 @@ U3641, and R3272 (early support).
 |-------|--------|
 | R3261A / R3261B | supported (all scales, marker, counter, OBW, display line) |
 | R3361A / R3361B | supported (same command set and scale as the R3261) |
-| U3641 | supported (all scales and measurement functions) |
+| U3641 | supported (all scales and measurement functions, incl. ACP POINT and GRAPH) |
 | R3272 | early support: traces A/B, marker, scale |
 
 ## Non-SCPI instruments
@@ -43,6 +43,9 @@ From 0.9.30 the CSV holds the trace data and every setting read from the analyse
 so `--from-csv` can redraw a capture later with the current drawing code. CSVs
 from older versions contain only the traces and are redrawn without marker,
 RBW/VBW/SWP, ATT, trace modes and measurement results.
+
+For signals that change from sweep to sweep (modulation, noise), capture with
+`--single` so the trace and the readouts come from the same sweep.
 
 You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
 

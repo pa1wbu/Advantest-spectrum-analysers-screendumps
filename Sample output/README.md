@@ -1,7 +1,8 @@
 # Sample output
 
-Captures made with `advantest_screen_dump.py` (versions 0.9.2x) on real
-analysers. The version is shown bottom right in each PNG.
+Captures made with `advantest_screen_dump.py` on real analysers. The version
+is shown bottom right in each PNG. The measurement-function samples below were
+redrawn with `--from-csv` from the CSV next to them.
 
 ## U3641
 
@@ -13,6 +14,19 @@ analysers. The version is shown bottom right in each PNG.
 | [U3641_1dB_div.png](U3641_1dB_div.png) | The same carrier at 1 dB/div |
 | [U3641_traces_A_B_write.png](U3641_traces_A_B_write.png) | Traces A and B both in WRITE (0–3.2 GHz); the seam where they start to differ is the sweep moving on between the two trace reads |
 
+### Measurement functions (U3641)
+
+Signal: HP 8642A at 30 MHz, FM with 1 kHz modulation and 25 kHz deviation.
+Captured with `--single`; trace A in MAX HOLD except for the peak list.
+
+| File | What it shows |
+|------|---------------|
+| [U3641_OBW_FM.png](U3641_OBW_FM.png) ([CSV](U3641_OBW_FM.csv)) | OBW 99 %: bandwidth and Fc, markers on the band edges |
+| [U3641_ACP_POINT_FM.png](U3641_ACP_POINT_FM.png) ([CSV](U3641_ACP_POINT_FM.csv)) | ACP POINT, 25 kHz channel spacing: ACPUP / LOW, markers on CF ± CH SPACE |
+| [U3641_ACP_GRAPH_FM.png](U3641_ACP_GRAPH_FM.png) ([CSV](U3641_ACP_GRAPH_FM.csv)) | ACP GRAPH: channel power (dB re. total) in trace B, delta marker on B at −26 kHz |
+| [U3641_XdB_down_FM.png](U3641_XdB_down_FM.png) ([CSV](U3641_XdB_down_FM.csv)) | X dB down (3 dB): width and markers at the 3 dB points |
+| [U3641_peak_list_FM.png](U3641_peak_list_FM.png) ([CSV](U3641_peak_list_FM.csv)) | Peak list (6): half-height graticule at 20 dB/div with the table, as on the screen; trace A in WRITE shows the FM sidebands |
+
 ## R3261
 
 | File | What it shows |
@@ -20,6 +34,7 @@ analysers. The version is shown bottom right in each PNG.
 | [R3261_1dB_div_display_line.png](R3261_1dB_div_display_line.png) | 30 MHz CAL signal at 1 dB/div, display line at −20 dBm, marker readout relative to it |
 | [R3261_10dB_div_12_divisions.png](R3261_10dB_div_12_divisions.png) | 10 dB/div with the 12-division display (DV1) |
 | [R3261_10dB_div_12_divisions_display_line.png](R3261_10dB_div_12_divisions_display_line.png) | The same with the display line at −75 dBm |
+| [R3261_OBW_CW.png](R3261_OBW_CW.png) ([CSV](R3261_OBW_CW.csv)) | OBW on a 30 MHz carrier: “OBW” and the bandwidth top left, delta marker readout top right (the R3261 rate cannot be read over GPIB) |
 
 ## R3272
 
