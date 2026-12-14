@@ -8,7 +8,7 @@ properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
 needs serial poll. Only the Keysight 82357B has been tested.
 
-Current version: **0.9.39**
+Current version: **0.9.40**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support).
@@ -53,6 +53,10 @@ with a message. The R3272 is always labelled dBm. Reference level and
 frequency offsets are shown top left in the graticule with the analyser's own
 labels: "FREQ OFS" / "REF OFST" on the R3261/R3361, "REF OFS" / "FOFS" on the
 U3641 (from 0.9.39).
+
+The footer shows START and STOP as well as CENTER and SPAN (from 0.9.40). The
+R3261/R3361 show one pair or the other depending on the last key pressed, and
+that cannot be read over GPIB.
 
 Repeated captures (from 0.9.36):
 
