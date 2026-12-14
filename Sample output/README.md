@@ -38,6 +38,7 @@ Captured with `--single`; trace A in MAX HOLD except for the peak list.
 | [R3261_10dB_div_12_divisions.png](R3261_10dB_div_12_divisions.png) | 10 dB/div with the 12-division display (DV1) |
 | [R3261_10dB_div_12_divisions_display_line.png](R3261_10dB_div_12_divisions_display_line.png) | The same with the display line at −75 dBm |
 | [R3261_dBuV_display_line_REL_marker.png](R3261_dBuV_display_line_REL_marker.png) ([CSV](R3261_dBuV_display_line_REL_marker.csv)) | Level unit dBµV: REF 107.0 dBµV (= 0 dBm), display line at 67.0 dBµV, marker 20.12 dB REL on the 87.1 dBµV peak |
+| [R3261_reference_level_offset.png](R3261_reference_level_offset.png) ([CSV](R3261_reference_level_offset.csv)) | Reference level offset 10 dB: REF 10.0 dBm and marker −9.92 dBm include the offset, “REF OFFSET 10.0 dB” top left as on the screen |
 | [R3261_OBW_CW.png](R3261_OBW_CW.png) ([CSV](R3261_OBW_CW.csv)) | OBW on a 30 MHz carrier: “OBW” and the bandwidth top left, delta marker readout top right (the R3261 rate cannot be read over GPIB) |
 
 ## R3272

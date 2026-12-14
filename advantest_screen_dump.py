@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.37 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.38 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -152,7 +152,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.37"
+__version__ = "0.9.38"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -659,16 +659,21 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
         elif code in LEVEL_UNIT:
             s["unit"] = LEVEL_UNIT[code]
     s["refofs"] = s["frofs"] = None
+    # reference level offset: RL?, the trace and the marker already include it;
+    # the U3641 screen shows "REF OFS 10.0 dB" top left in the graticule. RO?
+    # is in both manuals (U3641 answer '1, 000010.0E+0'). Frequency offset
+    # (U3641 FROFS?) is kept in the CSV only (screen look not seen yet).
+    queries = []
+    if guess in ("R3261", "R3361", "U3641"):
+        queries.append(("refofs", "RO?"))
     if guess == "U3641":
-        # reference level offset: RL?, the trace and the marker already include
-        # it; the screen shows "REF OFS 10.0 dB" top left in the graticule.
-        # Frequency offset is kept in the CSV only (screen look not seen yet).
-        for key, cmd in (("refofs", "REFOFS?"), ("frofs", "FROFS?")):
-            r = try_query(sa, q, cmd)
-            if r is None:
-                sa.write("S2")
-            else:
-                s[key] = parse_onoff(r)
+        queries.append(("frofs", "FROFS?"))
+    for key, cmd in queries:
+        r = try_query(sa, q, cmd)
+        if r is None:
+            sa.write("S2")
+        else:
+            s[key] = parse_onoff(r)
     modes, s["modes"] = {}, {}
     for t in "AB":
         r = q(f"T{t}?")
@@ -1000,8 +1005,10 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                     xytext=(0, -left_y[0]), textcoords="offset points", va=va, **kw)
         left_y[0] += (txt.count("\n") + 1) * kw.get("fontsize", 11) * 1.25 + 6
 
-    if s.get("refofs") is not None:      # U3641, as on its screen
-        left_text(f"REF OFS\n {s['refofs']:.1f} dB", **{**mono, "fontsize": 10})
+    if s.get("refofs") is not None:      # as on the screen: the R3261/R3361
+        # say "REF OFFSET", the U3641 "REF OFS" (photos, 14 Dec 2026)
+        lab = "REF OFS" if s.get("model") == "U3641" else "REF OFFSET"
+        left_text(f"{lab}\n {s['refofs']:.1f} dB", **{**mono, "fontsize": 10})
     if brand:
         fig.text(GRID_L, yf(0.245), "Advantest", color=th["brand"], family="sans-serif",
                  fontsize=15, fontweight="bold")
