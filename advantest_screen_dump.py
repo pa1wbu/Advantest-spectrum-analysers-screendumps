@@ -27,11 +27,13 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.43 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.44 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
-            U3641 (should cover its close relatives, e.g. U3641N/PHS)
+            U3641 (should cover its close relatives, e.g. U3641N/PHS, and the
+            U4941/U4341/U4342 series: same GPIB commands and screen, manual
+            11.9; their TYPE? name is used for the label and file name)
             R3272 (basic support: traces A/B, marker, scale; tested by
                    Jan PA0JMY. Its measurement functions are not handled yet)
 
@@ -152,7 +154,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.43"
+__version__ = "0.9.44"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -621,6 +623,11 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
             r = try_query(sa, q, "TYPE?")
             if r and "3272" in r:
                 s["probe"], s["tp"] = "R3272", None
+            # TYPE? names the product: 'U3641' on the U3641; the U4941/U4341/
+            # U4342 family (same commands and screen, manual 11.9) gives its
+            # own name, used for the label and the file name
+            elif r and re.fullmatch(r"U\d{4}[A-Z]*", r.strip()):
+                s["typename"] = r.strip()
         else:
             sa.write("S2")
             if known is None:
@@ -1376,13 +1383,16 @@ def capture(a, traces, out):
         s["model_label"] = "R3261 / R3361" if s["model"] in ("R3261", "R3361") else s["model"]
     else:
         s["model_label"] = s["model"]
+    if s["model"] == "U3641" and s.get("typename"):
+        s["model_label"] = s["typename"]          # e.g. U4941, U4341N
     # default file name starts with the model, e.g. U3641_20261208_144012.png
     s["captured"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    base = out or time.strftime(f"{s['model']}_%Y%m%d_%H%M%S")
+    name = s["model_label"] if s.get("typename") else s["model"]
+    base = out or time.strftime(f"{name}_%Y%m%d_%H%M%S")
     render(s, data, base, a.title, not a.no_brand, a.csv, a.call,
            "light" if a.light else "dark", a.format)
     saved = f"{base}.{a.format}" + (f" and {base}.csv" if a.csv else "")
-    print(f"{SCRIPT} {__version__}: saved {saved}  (traces {''.join(data)}, {s['model']} - {how})")
+    print(f"{SCRIPT} {__version__}: saved {saved}  (traces {''.join(data)}, {s['model_label'] + ' (U3641 family)' if s.get('typename') and s['typename'] != 'U3641' else s['model']} - {how})")
 
 
 def repeat_captures(a, traces, n, interval):
