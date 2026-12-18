@@ -8,7 +8,7 @@ properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
 needs serial poll. Only the Keysight 82357B has been tested.
 
-Current version: **0.9.44**
+Current version: **0.9.45**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support). The U4941/U4341/U4342 series should work as
@@ -17,7 +17,7 @@ well (same command set and screen as the U3641, untested).
 | Model | Status |
 |-------|--------|
 | R3261A / R3261B | supported (all scales, marker, counter, OBW, display line) |
-| R3361A / R3361B | supported (same command set and scale as the R3261) |
+| R3361A / R3361B | supported (same command set and scale as the R3261; tested on an R3361A modded to B, incl. above 3 GHz) |
 | U3641 | supported (all scales and measurement functions, incl. ACP POINT and GRAPH) |
 | U4941 / U4341 / U4342 | expected to work, untested: same GPIB commands, trace format and screen as the U3641 (manual 11.9); the TYPE? name is used for the label and file name |
 | R3272 | early support: traces A/B, marker, scale |

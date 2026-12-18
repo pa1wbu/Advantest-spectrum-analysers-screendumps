@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.44 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.45 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -154,7 +154,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.44"
+__version__ = "0.9.45"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -1024,7 +1024,15 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
         offs.append(("REF OFS" if u36 else "REF OFST", f"{s['refofs']:.1f} dB"))
     if s.get("frofs") is not None:
         f6 = s["frofs"] / 1e6
-        offs.append(("FOFS", f"{f6:.3f} MHz") if u36 else ("FREQ OFS", f"{f6:.4f} MHz"))
+        # R3261/R3361 FREQ OFS: in MHz with the marker's resolution
+        # (-50.000 MHz at 1.029 MHz span, 100.0000 MHz at 500 kHz)
+        if u36:
+            offs.append(("FOFS", f"{f6:.3f} MHz"))
+        else:
+            import math
+            res = 10 ** math.floor(math.log10(s["span"] / 1000)) if s.get("span") else 1e3
+            dec = max(0, round(math.log10(1e6 / res)))
+            offs.append(("FREQ OFS", f"{f6:.{dec}f} MHz"))
     if not u36:
         offs.reverse()                   # R3261: FREQ OFS above REF OFST
     for lab, val in offs:
@@ -1087,8 +1095,10 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
                 lm = ml + s["dline"] if s.get("mrel") and s.get("dline") is not None else ml
                 t = min(data, key=lambda k: abs(levels[k][near_marker(levels[k], i, lm)] - lm))
                 i = near_marker(levels[t], i, lm)
+            # clip_on=False: a peak on the top line keeps a whole diamond,
+            # sticking out above the graticule like the analyser's marker dot
             ax.plot(i, levels[t][i], marker="D", color=COLOURS[t], ms=7,
-                    mfc="none", mew=1.5, zorder=4)
+                    mfc="none", mew=1.5, zorder=4, clip_on=False)
         obw = s.get("obw")
         if s.get("acp_graph"):
             # as on the screen: reference (x) on the top line at CF (0 dB =
@@ -1167,7 +1177,12 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
             mu = "dB" if mode == 2 or s.get("mrel") else unit   # REL: re. display line
             if s.get("noise") in NOISE_UNIT:    # noise marker: density readout
                 mu = NOISE_UNIT[s["noise"]]
-            ax.text(0.70, 0.95, f"{tag} {t}\n{fmt_freq7(mf)}\n{ml:.2f} {mu}",
+            # marker frequency with the screen's resolution: span / 1000, down
+            # to a decade (R3361: 3.499989 GHz at 2 MHz, 30.000 MHz at 1.029
+            # MHz; R3261: 29.9986 MHz at 500 kHz; U3641: 125.009 MHz at 2 MHz)
+            mtxt = (fmt_peak_freq(mf, s.get("span")) if tag == "MKR"
+                    and s.get("model") in ("R3261", "R3361", "U3641") else fmt_freq7(mf))
+            ax.text(0.70, 0.95, f"{tag} {t}\n{mtxt}\n{ml:.2f} {mu}",
                     transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
 
     if s.get("power"):
