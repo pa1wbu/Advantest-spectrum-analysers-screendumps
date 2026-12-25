@@ -72,6 +72,41 @@ back. Ctrl-C finishes the capture in progress before stopping.
 
 You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
 
+## Companion scripts (R3261 / R3361)
+
+Both use GPIB commands that are not in Advantest's manual. They need pyvisa; the
+only argument is the GPIB address.
+
+### advantest_plt.py: the analyser's own plot
+
+```
+python advantest_plt.py 27                          # writes PLT_27_<date>_<time>.plt and .png
+python advantest_plt.py PLT_27_20261225_180847.plt  # redraw a saved plot, no GPIB
+```
+
+`advantest_screen_dump.py` stays the main script: it gives the better picture and
+more information. This one fetches the plot the analyser would send to a pen
+plotter (HP-GL, `PLT` command), useful to compare the two. Set the PLOT menu
+(SHIFT, 8) to 8 pens to get separate colours. Needs Pillow, which comes with
+matplotlib.
+
+Tested on an R3261 with a Keysight 82357B: firmware E02 (one trace) and E20 (one
+and two traces). Other models are untested.
+
+**Warning:** do not interrupt it while it reads. If the PC stops halfway, the
+analyser waits forever and all its keys, PRESET included, are dead until it is
+switched off and on.
+
+### advantest_rom_dump.py: backup of the firmware
+
+```
+python advantest_rom_dump.py 27                     # writes ROM_<version>_27.bin
+```
+
+Copies the 512 KB of program EPROM with the read-only `$RM` command. It takes over
+half an hour; Ctrl-C is safe, the next run continues. Tested on an R3261 with
+firmware E02. The firmware belongs to Advantest and is not included here.
+
 ## Sample output
 
 ![U3641 channel power of a GPS L1 simulation](Sample%20output/U3641_channel_power_GPS_L1.png)
@@ -93,6 +128,12 @@ what to report back, and what is still to be tested.
 ## Acknowledgements
 
 Thanks to Jan PA0JMY for testing R3272 support.
+
+The `PLT` command was found by ShadowStacker for
+[EasyATE](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE) (MIT License);
+the HP-GL decoding in `advantest_plt.py` is based on it, and its licence text is in
+that file. The `$RM` command was found by macafeeje (EEVblog and the groups.io
+advantestinstrument group).
 
 ## Licence
 

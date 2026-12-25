@@ -64,6 +64,7 @@ Captured with `--single`; trace A in MAX HOLD except for the peak list.
 | [R3361B_level_and_frequency_offset.png](R3361B_level_and_frequency_offset.png) ([CSV](R3361B_level_and_frequency_offset.csv)) | R3361B, negative frequency offset −50 MHz and reference level offset 10 dB: the 30 MHz CAL signal reads −20.000 MHz, −10.05 dBm |
 | [R3261_level_and_frequency_offset.png](R3261_level_and_frequency_offset.png) ([CSV](R3261_level_and_frequency_offset.csv)) | Frequency offset 100 MHz and reference level offset 10 dB: the 30 MHz CAL signal reads 129.9979 MHz, −9.95 dBm; “FREQ OFS” and “REF OFST” top left as on the screen |
 | [R3261_OBW_CW.png](R3261_OBW_CW.png) ([CSV](R3261_OBW_CW.csv)) | OBW on a 30 MHz carrier: “OBW” and the bandwidth top left, delta marker readout top right (the R3261 rate cannot be read over GPIB) |
+| [R3261_PLT_traces_A_B.png](R3261_PLT_traces_A_B.png) ([HP-GL](R3261_PLT_traces_A_B.plt)) | The analyser's own plot, fetched with `advantest_plt.py` (firmware E20, 8 pens): trace A (write), trace B (view), marker on B. B was stored at another reference level |
 
 ## R3272
 
