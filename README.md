@@ -8,7 +8,7 @@ properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
 needs serial poll. Only the Keysight 82357B has been tested.
 
-Current version: **0.9.46**
+Current version: **0.9.47**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support). The U4941/U4341/U4342 series should work as

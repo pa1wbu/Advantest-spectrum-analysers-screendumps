@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.46 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.47 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -154,7 +154,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.46"
+__version__ = "0.9.47"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -227,7 +227,8 @@ def fmt_peak_freq(f, span=None, coarsest=None):
     100 kHz span: 100 Hz steps (999.9901 MHz, 1.0000099 GHz). PEAKLIST?
     gets finer at narrower spans (100 kHz: 100 Hz, 20 kHz: 10 Hz), so the
     resolution follows the span: the decade at or below span / 1000, but never
-    coarser than `coarsest` (U3641 marker: 100 kHz, 123.4 MHz at full span)."""
+    coarser than `coarsest` (marker: 100 kHz; full span: U3641 123.4 MHz,
+    R3261 133.7 MHz and 1.0080 GHz)."""
     import math
     res = 1e3
     if span and span > 0:
@@ -1184,8 +1185,8 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
             # to a decade (R3361: 3.499989 GHz at 2 MHz, 30.000 MHz at 1.029
             # MHz; R3261: 29.9986 MHz at 500 kHz; U3641: 125.009 MHz at 2 MHz,
             # 124.99 at 10 MHz, 125.6 at 100 MHz, and at most 100 kHz steps:
-            # 123.4 MHz at 3.2 GHz span)
-            coarsest = 1e5 if s.get("model") == "U3641" else None
+            # 123.4 MHz at 3.2 GHz span; R3261 at 3.6 GHz: 133.7 MHz, 1.0080 GHz)
+            coarsest = 1e5
             mtxt = (fmt_peak_freq(mf, s.get("span"), coarsest) if tag == "MKR"
                     and s.get("model") in ("R3261", "R3361", "U3641") else fmt_freq7(mf))
             ax.text(0.70, 0.95, f"{tag} {t}\n{mtxt}\n{ml:.2f} {mu}",
