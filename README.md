@@ -8,6 +8,12 @@ properly installed and supported by pyvisa will work (Keysight, NI or another
 VISA library, or pyvisa-py); the binary trace read needs EOI, and `--single`
 needs serial poll. Only the Keysight 82357B has been tested.
 
+If you would rather have the analyser's own pen-plotter output (HP-GL), there
+is a separate script for that: `advantest_plt.py`, see
+[Companion scripts](#companion-scripts). The screen dump is the recommended
+one: it shows information the analyser leaves out of its plot, such as the
+OBW and ACP results, and it gives a more polished picture.
+
 Current version: **0.9.47**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
@@ -72,7 +78,7 @@ back. Ctrl-C finishes the capture in progress before stopping.
 
 You also need a VISA library (Keysight IO Libraries or NI-VISA), or pyvisa-py.
 
-## Companion scripts (R3261 / R3361)
+## Companion scripts
 
 Both use GPIB commands that are not in Advantest's manual. They need pyvisa; the
 only argument is the GPIB address.
@@ -84,9 +90,11 @@ python advantest_plt.py 27                          # writes PLT_27_<date>_<time
 python advantest_plt.py PLT_27_20261225_180847.plt  # redraw a saved plot, no GPIB
 ```
 
-`advantest_screen_dump.py` stays the main script: it gives the better picture and
-more information. This one fetches the plot the analyser would send to a pen
-plotter (HP-GL, `PLT` command), useful to compare the two. Set the PLOT menu
+For those who prefer the analyser's own plot: this script fetches what the
+analyser would send to a pen plotter (HP-GL, `PLT` command) and draws it as a
+PNG. `advantest_screen_dump.py` remains the recommended script. The analyser
+leaves things out of its plot that the screen dump does show, such as the OBW
+and ACP results, and the screen dump looks more polished. Set the PLOT menu
 (SHIFT, 8) to 8 pens to get separate colours. Needs Pillow, which comes with
 matplotlib.
 
@@ -109,7 +117,8 @@ python advantest_rom_dump.py 27                     # writes ROM_<version>_27.bi
 
 Copies the 512 KB of program EPROM with the read-only `$RM` command. It takes over
 half an hour; Ctrl-C is safe, the next run continues. Tested on an R3261 with
-firmware E02. The firmware belongs to Advantest and is not included here.
+firmware E02 and E20 (the E20 run was interrupted and resumed, with an identical
+result). Other models are untested. The firmware belongs to Advantest and is not included here.
 
 ## Sample output
 
