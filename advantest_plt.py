@@ -16,7 +16,8 @@ it sends (3 to 6 s). Softkey names are not in the plot.
 Tested on an R3261 with firmware E02 and E20 and a Keysight 82357B: one trace with both,
 two traces with E20. EasyATE uses PLT on an R3361A with firmware F00. U3641: one trace OK;
 it sends no EOI at the end of the plot, so the script asks TYPE? first and on a U-model
-stops at the line feed instead (the plot has only that one). Other models untested.
+stops at the line feed instead (the plot has only that one). The R3261 answers TYPE? with
+its CF, which is ignored. Other models untested.
 While a plot is being sent the GPIB bus is busy: other scripts on the same adapter wait or
 time out, so don't run them at the same time.
 
@@ -59,7 +60,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
-__version__ = "0.2.2"
+__version__ = "0.2.3"
 __date__ = "2026-12-26"
 SCRIPT = "advantest_plt.py"
 
@@ -129,6 +130,9 @@ def capture(resource):
         sa.timeout = 1500
         try:
             typename = sa.query("TYPE?").strip().strip("'\"")
+            # the R3261 does not know TYPE? but answers with its CF ('00000030.000E+6')
+            if not re.fullmatch(r"[A-Za-z]+\d+[A-Za-z]*", typename):
+                typename = ""
         except pyvisa.errors.VisaIOError as e:
             if e.error_code != C.StatusCode.error_timeout:
                 raise
