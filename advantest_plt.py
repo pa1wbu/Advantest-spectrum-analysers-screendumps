@@ -14,7 +14,10 @@ copies the screen: no setting or measurement is changed. The analyzer does not s
 it sends (3 to 6 s). Softkey names are not in the plot.
 
 Tested on an R3261 with firmware E02 and E20 and a Keysight 82357B: one trace with both,
-two traces with E20. EasyATE uses PLT on an R3361A with firmware F00. Other models untested.
+two traces with E20. EasyATE uses PLT on an R3361A with firmware F00. U3641: one trace OK;
+it takes about 20 s, and the plot ends without the R3261's closing 0. Other models untested.
+While a plot is being sent the GPIB bus is busy: other scripts on the same adapter wait or
+time out, so don't run them at the same time.
 
 WARNING: the whole plot has to be read in ONE go (16 KB with one trace, 29 KB with two and a
 marker). If the PC pauses halfway, the 82357B can not pick it up again, and the analyzer waits
@@ -55,8 +58,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
-__version__ = "0.2.0"
-__date__ = "2026-12-25"
+__version__ = "0.2.1"
+__date__ = "2026-12-26"
 SCRIPT = "advantest_plt.py"
 
 import re
@@ -124,13 +127,17 @@ def capture(resource):
         sa.write("PLT")
         step = "reading the plot"
         t0 = time.monotonic()
-        sa.timeout = 30000
+        sa.timeout = 60000          # the U3641 takes about 20 s
+        ended = "EOI"
         try:
             read_plot(sa, data)     # once. A second read would not get the rest
         except pyvisa.errors.VisaIOError as e:
             if e.error_code != C.StatusCode.error_timeout:
                 raise
+            ended = "time-out"
         sa.timeout = 5000
+        if data:
+            print(f"the plot took {time.monotonic() - t0:.1f} s, {len(data)} bytes, ended by {ended}")
         if data and looks_like_hpgl(data) and not finished(data):
             print("warning: the plot broke off. The analyzer probably hangs: switch it off and on")
             failed = True
@@ -170,8 +177,9 @@ def looks_like_hpgl(data):
 
 
 def finished(data):
-    # the reply ends with 0 and a line feed. Those have to be read too, or the analyzer waits
-    return re.search(rb"SP\s*0?\s*;\s*PU\s*0\s*,\s*0\s*;\s*0\r?\n$", data) is not None
+    # R3261: the reply ends with "IN;SP0;PU0,0;", 0 and a line feed (the 0 and LF have to be
+    # read too, or the analyzer waits). U3641: "IN;SP0;PU0,0;" and the line feed, no 0
+    return re.search(rb"SP\s*0?\s*;\s*PU\s*0\s*,\s*0\s*;\s*0?\r?\n$", data) is not None
 
 
 # ---------------------------------------------------------------- HP-GL
@@ -364,7 +372,11 @@ def render(plot, path, zoom=2):
         return PENS.get(pen, SHAPES["text"]) if by_pen else SHAPES[kind]
 
     k = zoom * 2                                    # drawn at twice the size, then reduced
-    im = Image.new("RGB", (int(VIEW_W * k), int((HEIGHT + 2 * EDGE) * k)), BACK)
+    # wider than VIEW_W if something is drawn further right (U3641: trace status at 800)
+    right = max([q[0] for s in plot.strokes for q in s[2]] + [t[1] + CELL for t in plot.letters]
+                + [0.0])
+    view = min(PAPER_W, max(VIEW_W, right + 2 * EDGE))
+    im = Image.new("RGB", (int(view * k), int((HEIGHT + 2 * EDGE) * k)), BACK)
     d, font = ImageDraw.Draw(im), get_font(int(24 * k))
     spot = lambda q: (q[0] * k, (q[1] + EDGE) * k)
     todo = sorted(zip(kinds(plot), plot.strokes), key=lambda s: s[0] != "grid")     # the grid goes below
