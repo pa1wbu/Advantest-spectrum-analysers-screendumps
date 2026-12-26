@@ -66,6 +66,7 @@ Captured with `--single`; trace A in MAX HOLD except for the peak list.
 | [R3261_OBW_CW.png](R3261_OBW_CW.png) ([CSV](R3261_OBW_CW.csv)) | OBW on a 30 MHz carrier: “OBW” and the bandwidth top left, delta marker readout top right (the R3261 rate cannot be read over GPIB) |
 | [R3261_PLT_traces_A_B.png](R3261_PLT_traces_A_B.png) ([HP-GL](R3261_PLT_traces_A_B.plt)) | The analyser's own plot, fetched with `advantest_plt.py` (firmware E20, 8 pens): trace A (write), trace B (view), marker on B. B was stored at another reference level |
 | [U3641_PLT_one_trace.png](U3641_PLT_one_trace.png) ([HP-GL](U3641_PLT_one_trace.plt)) | The U3641's own plot: one trace, CAL signal, REF 0 dBm. Pens: 1 grid, 2 text, 3 trace A. Its layout follows the U3641 screen (REF and ATT on one line, trace status top right) |
+| [U3641_PLT_traces_A_B.png](U3641_PLT_traces_A_B.png) ([HP-GL](U3641_PLT_traces_A_B.plt)) | The U3641's own plot with two traces: A (view, pen 3), stored at REF 0 dBm, and B (write, pen 4) at REF −16.1 dBm. A view trace keeps its place on the screen, so A sits 16 dB lower than B |
 
 ## R3272
 
