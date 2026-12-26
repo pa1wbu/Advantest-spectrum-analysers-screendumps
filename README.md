@@ -91,8 +91,9 @@ plotter (HP-GL, `PLT` command), useful to compare the two. Set the PLOT menu
 matplotlib.
 
 Tested with a Keysight 82357B on an R3261, firmware E02 (one trace) and E20 (one
-and two traces), and on a U3641 (one and two traces). The U3641 takes about 20 s to send
-its plot and looks frozen meanwhile; that is normal. Other models are untested.
+and two traces), and on a U3641 (one and two traces). The U3641 sends no EOI at the end
+of its plot, so the script first asks `TYPE?` and on a U-model stops at the plot's
+closing line feed. Other models are untested.
 While a plot is being sent the GPIB bus is busy, so other scripts on the same
 adapter wait or time out: don't run them at the same time.
 

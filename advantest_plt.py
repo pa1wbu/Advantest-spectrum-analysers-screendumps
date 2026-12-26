@@ -15,7 +15,8 @@ it sends (3 to 6 s). Softkey names are not in the plot.
 
 Tested on an R3261 with firmware E02 and E20 and a Keysight 82357B: one trace with both,
 two traces with E20. EasyATE uses PLT on an R3361A with firmware F00. U3641: one trace OK;
-it takes about 20 s, and the plot ends without the R3261's closing 0. Other models untested.
+it sends no EOI at the end of the plot, so the script asks TYPE? first and on a U-model
+stops at the line feed instead (the plot has only that one). Other models untested.
 While a plot is being sent the GPIB bus is busy: other scripts on the same adapter wait or
 time out, so don't run them at the same time.
 
@@ -58,7 +59,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 __date__ = "2026-12-26"
 SCRIPT = "advantest_plt.py"
 
@@ -123,12 +124,28 @@ def capture(resource):
         sa.write("DL4")             # LF + EOI. The power-on delimiter DL3 has no EOI
         step = "asking CF? before the plot"     # is the connection all right?
         sa.query("CF?")
+        step = "asking TYPE?"       # U3641 family: the plot ends with LF but no EOI
+        typename = ""
+        sa.timeout = 1500
+        try:
+            typename = sa.query("TYPE?").strip().strip("'\"")
+        except pyvisa.errors.VisaIOError as e:
+            if e.error_code != C.StatusCode.error_timeout:
+                raise
+            sa.write("S2")          # TYPE? unknown here (R3261): clear the syntax error
+        sa.timeout = 5000
+        lf_ends = typename.upper().startswith("U")
+        if typename:
+            print(f"TYPE? {typename}" + (": the plot ends at its line feed" if lf_ends else ""))
         step = "sending PLT"
         sa.write("PLT")
         step = "reading the plot"
         t0 = time.monotonic()
-        sa.timeout = 60000          # the U3641 takes about 20 s
-        ended = "EOI"
+        sa.timeout = 60000
+        if lf_ends:                 # the U3641 plot has one LF, at the very end
+            sa.set_visa_attribute(C.VI_ATTR_TERMCHAR, 0x0A)
+            sa.set_visa_attribute(C.VI_ATTR_TERMCHAR_EN, C.VI_TRUE)
+        ended = "line feed" if lf_ends else "EOI"
         try:
             read_plot(sa, data)     # once. A second read would not get the rest
         except pyvisa.errors.VisaIOError as e:
@@ -136,6 +153,8 @@ def capture(resource):
                 raise
             ended = "time-out"
         sa.timeout = 5000
+        if lf_ends:
+            sa.set_visa_attribute(C.VI_ATTR_TERMCHAR_EN, C.VI_FALSE)
         if data:
             print(f"the plot took {time.monotonic() - t0:.1f} s, {len(data)} bytes, ended by {ended}")
         if data and looks_like_hpgl(data) and not finished(data):
