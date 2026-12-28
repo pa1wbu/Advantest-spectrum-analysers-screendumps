@@ -121,8 +121,9 @@ python advantest_rom_dump.py 27                     # writes ROM_<version>_27.bi
 
 Copies the 512 KB of program EPROM with the read-only `$RM` command. It takes over
 half an hour; Ctrl-C is safe, the next run continues. Tested on an R3261 with
-E02 and E20 firmware. The R3272 doesn't know `$RM`; on an analyser that
-doesn't answer it, the script says so and stops. Other models are untested. The firmware belongs to Advantest and is not included here.
+E02 and E20 firmware. The R3272 and the U3641 don't read memory with `$RM`;
+on an analyser that doesn't, the script says so and stops. Other models are
+untested. The firmware belongs to Advantest and is not included here.
 
 ## Sample output
 

@@ -10,7 +10,8 @@ writes to the analyzer's memory is in this script. Every block is read twice and
 It takes a while and the keys are locked meanwhile. Ctrl-C is safe: start the same command
 again and it continues where it was. Result: ROM_<version>_<address>.bin, the four EPROMs as
 the processor sees them. Tested on an R3261 with firmware E02 and E20 (over half an hour).
-The R3272 doesn't know $RM (it answers '0'); the script then says so and stops.
+The R3272 (answers '0') and the U3641 (answers '002f' for every address) don't read
+memory with $RM; the script then says so and stops.
 Other models are untested.
 The firmware is Advantest's: use the copy as a backup for your own instrument.
 
