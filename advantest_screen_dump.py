@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.48 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.49 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -154,7 +154,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.48"
+__version__ = "0.9.49"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -766,7 +766,6 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
                 s["xdb"] = num(r)
 
 
-    s["mlist"] = read_r3272_markers(sa, q, s) if mn and s.get("probe") == "R3272" else None
     s["peaklist"] = read_peaklist(sa, q) if s["tp"] is not None else None
     s.update(noise=0, window=None, dline=None, power=None)
     if s["tp"] is not None:   # U3641 only (the R3261/R3272 would time out or differ)
@@ -792,6 +791,13 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
     finally:
         if s["tp"] == 0:
             sa.write("TPC")
+
+    # R3272 delta marker: reference and multi-markers. Recognised by TYPE? or,
+    # when the address table skipped that (Jan's R3272 at address 27), by its
+    # 1001/501-point traces
+    r3272 = s.get("probe") == "R3272" or any(len(v) in (1001, 501) for v in data.values())
+    s["mlist"] = (read_r3272_markers(sa, q, s)
+                  if r3272 and s.get("marker") and s["marker"][2] == 2 else None)
 
     if trig is not None and trig in TRIG_RESTORE:
         sa.write(TRIG_RESTORE[trig])   # back to the trigger mode we found
@@ -1257,7 +1263,9 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
             # 123.4 MHz at 3.2 GHz span; R3261 at 3.6 GHz: 133.7 MHz, 1.0080 GHz)
             coarsest = 1e5
             mtxt = (fmt_peak_freq(mf, s.get("span"), coarsest) if tag == "MKR"
-                    and s.get("model") in ("R3261", "R3361", "U3641") else fmt_freq7(mf))
+                    and s.get("model") in ("R3261", "R3361", "U3641")
+                    else fmt_freq(mf) if tag == "dMKR" and s.get("model") == "R3272"
+                    else fmt_freq7(mf))
             ax.text(0.70, 0.95, f"{tag} {t}\n{mtxt}\n{ml:.2f} {mu}",
                     transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
 
