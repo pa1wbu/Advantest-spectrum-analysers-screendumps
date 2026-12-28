@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.50 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.51 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -63,7 +63,7 @@ Usage examples:
 
 Model (trace scale) selection, first match wins:
   --model  >  trace length (1001/501 points: R3272)  >  TYPE? "R3272"
-  >  "TP?" query (the U3641, and the R3272, answer it)
+  >  "TP?" query (only the U3641 family answers it)
   >  comparison of trace and marker readout  >  R3261.
 R3261 and R3361 cannot be told apart and are shown as "R3261 / R3361"
 unless given with --model. A warning is printed if
@@ -150,11 +150,12 @@ Notes from testing on a real R3261, U3641 and R3272:
     no unit with this option was available.
   - R3272: 1001 points (TPL) or 501 (TPS), trace value 1792 (bottom grid
     line) .. 14592 (top), 1280 counts per division over 10 divisions. It
-    answers TP? like the U3641, and TYPE? returns "R3272".
+    does not know TP? (repeats its previous answer, Jan PA0JMY 28 Dec 2026);
+    TYPE? returns "R3272".
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.50"
+__version__ = "0.9.51"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -644,10 +645,9 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
     sa.write("DL0")   # CR LF + EOI: ends ASCII and binary reads
     sa.write("HD0")   # headers off
 
-    # Model fingerprint: the U3641 and the R3272 know TP? (U3641: trace
-    # resolution, 0 = 0..340, 1 = 0..2720); TYPE? then tells those two apart.
-    # The R3261/R3361 don't answer TP? (and flag a syntax error, cleared again
-    # with S2).
+    # Model fingerprint: the U3641 knows TP? (trace resolution, 0 = 0..340,
+    # 1 = 0..2720). The R3261/R3361 and the R3272 don't (time-out or echo,
+    # syntax error cleared with S2); TYPE? then finds the R3272.
     s = {"probe": None, "tp": None}
     if known not in ("R3261", "R3361"):
         # These Advantests answer a query they don't know by repeating their
@@ -661,7 +661,6 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
         tp = num(r) if r is not None else None
         if tp in (0, 1):
             s["probe"], s["tp"] = "U3641", int(tp)
-            # The R3272 answers TP? too; TYPE? (both know it) tells them apart
             r = try_query(sa, q, "TYPE?")
             if r and "3272" in r:
                 s["probe"], s["tp"] = "R3272", None
@@ -671,8 +670,13 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
             elif r and re.fullmatch(r"U\d{4}[A-Z]*", r.strip()):
                 s["typename"] = r.strip()
         else:
+            # R3272: no TP?, but TYPE? 'R3272'. The R3261 repeats the CF (an
+            # echo never matches), or times out
+            r = try_query(sa, q, "TYPE?")
             sa.write("S2")
-            if known is None:
+            if r and "3272" in r:
+                s["probe"] = "R3272"
+            elif known is None:
                 s["probe"] = "R3261"
 
     s.update({
