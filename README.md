@@ -105,7 +105,10 @@ matplotlib.
 Tested with a Keysight 82357B on an R3261, firmware E02 (one trace) and E20 (one
 and two traces), and on a U3641 (one and two traces). The U3641 sends no EOI at the end
 of its plot, so the script first asks `TYPE?` and on a U-model stops at the plot's
-closing line feed. Other models are untested.
+closing line feed. The R3272 has no `PLT`, but documented plotter commands:
+on an R3272 the script sets its plotter output to addressable mode (this stays
+set on the analyser), sends `PLOT` and reads what comes back. That part is new
+and not yet tested. Other models are untested.
 While a plot is being sent the GPIB bus is busy, so other scripts on the same
 adapter wait or time out: don't run them at the same time.
 

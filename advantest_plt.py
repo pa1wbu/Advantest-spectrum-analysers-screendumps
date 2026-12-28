@@ -17,7 +17,10 @@ Tested on an R3261 with firmware E02 and E20 and a Keysight 82357B: one trace wi
 two traces with E20. EasyATE uses PLT on an R3361A with firmware F00. U3641: one trace OK;
 it sends no EOI at the end of the plot, so the script asks TYPE? first and on a U-model
 stops at the line feed instead (the plot has only that one). The R3261 answers TYPE? with
-its CF, which is ignored. Other models untested.
+its CF, which is ignored. The R3272 has no PLT but documented plotter commands: the script
+sets the plotter output to addressable mode (HCDEV PLT, PLTALK ADRS, PLALL, PLPIC1), which
+stays set on the analyzer, sends PLOT and reads until it is quiet (new, untested). Other
+models untested.
 While a plot is being sent the GPIB bus is busy: other scripts on the same adapter wait or
 time out, so don't run them at the same time.
 
@@ -60,8 +63,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
-__version__ = "0.2.3"
-__date__ = "2026-12-26"
+__version__ = "0.3.0"
+__date__ = "2026-12-28"
 SCRIPT = "advantest_plt.py"
 
 import re
@@ -141,6 +144,8 @@ def capture(resource):
         lf_ends = typename.upper().startswith("U")
         if typename:
             print(f"TYPE? {typename}" + (": the plot ends at its line feed" if lf_ends else ""))
+        if "3272" in typename:
+            return bytes(plot_r3272(sa, C, pyvisa))
         step = "sending PLT"
         sa.write("PLT")
         step = "reading the plot"
@@ -193,6 +198,50 @@ def capture(resource):
         except Exception:
             pass
         sa.close()
+
+
+R3272_SETUP = ["HCDEV PLT",     # COPY/HCOPY goes to the plotter (manual p. 8-33)
+               "PLTALK ADRS",   # addressable: the controller (this PC) addresses it
+               "PLALL",         # everything on the screen, not only the traces
+               "PLPIC1"]        # full size, not split
+
+
+def plot_r3272(sa, C, pyvisa):
+    """R3272: no PLT, but documented plotter commands (manual p. 8-32/33). Set the
+    plotter output to addressable mode, start it with PLOT and read what it sends
+    as listener. How the R3272 ends its plot (EOI, line feeds) is not known yet, so
+    read until it stays quiet, and report how it went."""
+    for cmd in R3272_SETUP:
+        sa.write(cmd)
+    print("R3272: " + "; ".join(R3272_SETUP) + "; PLOT")
+    sa.write("PLOT")
+    data, reads, t0 = bytearray(), 0, time.monotonic()
+    sa.timeout = 60000              # the first part may take a while to come
+    ended = "time-out"
+    while True:
+        before = len(data)
+        try:
+            read_plot(sa, data)
+        except pyvisa.errors.VisaIOError as e:
+            if e.error_code != C.StatusCode.error_timeout:
+                raise
+            break                   # quiet: no more is coming
+        reads += 1
+        if len(data) == before:
+            break
+        sa.timeout = 5000           # after the first part: stop when it is quiet for 5 s
+        if len(data) > 4 * ONE_READ:
+            ended = "size limit"
+            break
+    sa.timeout = 5000
+    took = time.monotonic() - t0
+    print(f"the plot took {took:.1f} s, {len(data)} bytes in {reads} read(s), "
+          f"then {ended}; it ends with {bytes(data[-24:])!r}")
+    if looks_like_hpgl(data):
+        sa.query("CF?")             # back to ordinary answers?
+    else:
+        sa.write("S2")
+    return data
 
 
 def looks_like_hpgl(data):
