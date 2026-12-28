@@ -9,14 +9,15 @@ writes to the analyzer's memory is in this script. Every block is read twice and
 
 It takes a while and the keys are locked meanwhile. Ctrl-C is safe: start the same command
 again and it continues where it was. Result: ROM_<version>_<address>.bin, the four EPROMs as
-the processor sees them. Tested on an R3261 with firmware E02 (over half an hour).
+the processor sees them. Tested on an R3261 with firmware E02 and E20 (over half an hour).
+Other models don't know $RM (the R3272 answers '0'); the script then says so and stops.
 The firmware is Advantest's: use the copy as a backup for your own instrument.
 
 Needs:  pip install pyvisa, plus a VISA library (Keysight IO Libraries, NI-VISA).
 Copyright (c) 2026, Wilko Bulte, PA1WBU. BSD 2-Clause License.
 """
-__version__ = "0.1.1"
-__date__ = "2026-12-25"
+__version__ = "0.1.2"
+__date__ = "2026-12-28"
 
 import hashlib
 import re
@@ -56,7 +57,12 @@ def main():
     try:
         sa.write("DL0")         # CR LF + EOI
         sa.write("HD0")         # headers off
-        version = read_long(sa, 0x180000).decode("latin-1").strip()
+        try:
+            version = read_long(sa, 0x180000).decode("latin-1").strip()
+        except (ValueError, pyvisa.errors.VisaIOError) as e:
+            sa.write("S2")      # clear the syntax error
+            sys.exit(f"this analyzer does not answer $RM ({e}), so its firmware can't be "
+                     "read this way.\nadvantest_rom_dump.py works on the R3261/R3361 only")
         if not re.fullmatch(r"[A-Z]\d\d", version):
             print(f"note: no version text where it is expected (got {version!r})")
             version = "unknown"
