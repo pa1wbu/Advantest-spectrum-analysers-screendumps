@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.47 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.48 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -154,7 +154,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.47"
+__version__ = "0.9.48"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -207,6 +207,18 @@ def fmt_freq(f):
         if abs(f) >= div:
             return f"{f / div:.6g} {unit}"
     return f"{f:.6g} Hz"
+
+
+def fmt_freq_full(f):
+    """Footer frequencies: all the digits the value has, to 1 Hz (R3272:
+    CENTER 3.999992 GHz; 30 MHz stays 30 MHz)."""
+    if f is None:
+        return "?"
+    f = round(f)
+    for div, unit in ((1e9, "GHz"), (1e6, "MHz"), (1e3, "kHz")):
+        if abs(f) >= div:
+            return f"{f / div:.10g} {unit}"
+    return f"{f:.10g} Hz"
 
 
 def fmt_freq7(f):
@@ -574,6 +586,25 @@ def power_kind(s, pw):
     return "POWER"
 
 
+def read_r3272_markers(sa, q, s):
+    """R3272 delta marker and multi-markers (manual p. 8-29). MLSF?/MLSL? give
+    10 frequencies and levels relative to the reference marker (0,0 = unused),
+    then the reference marker itself, absolute (Jan PA0JMY, 28 Dec 2026:
+    -25 kHz/-27.10 dB, +25 kHz/-29.55 dB, 0 x 8, 3.999992 GHz/-7.5 dBm)."""
+    def nums(r):
+        try:
+            return [float(x) for x in r.split(",")]
+        except (AttributeError, ValueError):
+            return None
+    multi = try_query(sa, q, "MLT?")
+    fr, lv = nums(try_query(sa, q, "MLSF?")), nums(try_query(sa, q, "MLSL?"))
+    if not fr or not lv or len(fr) != 11 or len(lv) != 11:
+        return None
+    marks = [(i + 1, f, l) for i, (f, l) in enumerate(zip(fr[:10], lv[:10])) if f or l]
+    return {"ref": (fr[10], lv[10]), "marks": marks,
+            "multi": multi is not None and num(multi) == 1}
+
+
 def read_peaklist(sa, q):
     """U3641 peak list (MEAS1 > peak list). PKLST? = OFF/ON, PKN? = number
     of peaks, PEAKLIST? = frequency + level per peak (manual 11.9, PC-24).
@@ -735,6 +766,7 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
                 s["xdb"] = num(r)
 
 
+    s["mlist"] = read_r3272_markers(sa, q, s) if mn and s.get("probe") == "R3272" else None
     s["peaklist"] = read_peaklist(sa, q) if s["tp"] is not None else None
     s.update(noise=0, window=None, dline=None, power=None)
     if s["tp"] is not None:   # U3641 only (the R3261/R3272 would time out or differ)
@@ -1062,10 +1094,10 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
     # on the last key pressed, which can't be queried, so the dump shows both:
     # START / STOP under the graticule edges, CENTER + SPAN in the middle
     fy = yf(ax_bot + 0.42)
-    fig.text(GRID_L, fy, f"START {fmt_freq(s['start'])}", **mono)
-    fig.text((GRID_L + GRID_R) / 2, fy,
-             f"CENTER {fmt_freq(s['cf'])}   SPAN {fmt_freq(s['span'])}", ha="center", **mono)
-    fig.text(GRID_R, fy, f"STOP {fmt_freq(s['stop'])}", ha="right", **mono)
+    fig.text(GRID_L, fy, f"START {fmt_freq_full(s['start'])}", **mono)
+    fig.text((GRID_L + GRID_R) / 2, fy, f"CENTER {fmt_freq_full(s['cf'])}   "
+             f"SPAN {fmt_freq_full(s['span'])}", ha="center", **mono)
+    fig.text(GRID_R, fy, f"STOP {fmt_freq_full(s['stop'])}", ha="right", **mono)
     if any(s.get(k) is not None for k in ("rbw", "vbw", "swp")):   # unknown in old CSVs
         fig.text(GRID_L, yf(ax_bot + 0.63),
                  f"RBW {fmt_freq(s.get('rbw'))}   VBW {fmt_freq(s.get('vbw'))}   "
@@ -1176,6 +1208,43 @@ def render(s, data, base, title=None, brand=True, write_csv=False, callsign=CALL
             ax.text(0.70, 0.95, f"X dB DOWN {-abs(xv):.1f} dB\ndMKR {t}\n"
                     f"{fmt_freq7(abs(mf))}\n{ml:.2f} dB",
                     transform=ax.transAxes, va="top", **{**mono, "color": COLOURS[t]})
+        elif mode == 2 and s.get("mlist"):
+            # R3272: reference marker (triangle) at its absolute frequency,
+            # multi-markers numbered, list under the readout, as on its screen
+            ml_ = s["mlist"]
+            f0, l0 = ml_["ref"]
+
+            def put(fe, le, tt=None):
+                # all markers sit on the reference marker's trace
+                if not start <= fe <= stop:
+                    return None
+                i = round((fe - start) / (stop - start) * (n - 1))
+                tt = tt or min(data, key=lambda k: abs(levels[k][near_marker(levels[k], i, le)]
+                                                       - le))
+                i = near_marker(levels[tt], i, le)
+                return tt, i, levels[tt][i]
+
+            hit = put(f0, l0)
+            if hit:
+                t = hit[0]
+                ax.plot(hit[1], hit[2], marker="v", color=COLOURS[t], ms=9,
+                        zorder=4, clip_on=False)
+            marks = ml_["marks"] if ml_["multi"] else [(None, mf, ml)]
+            for no, df, dl in marks:
+                h = put(f0 + df, l0 + dl, hit[0] if hit else None)
+                if h:
+                    ax.plot(h[1], h[2], marker="D", color=COLOURS[h[0]], ms=6,
+                            mfc="none", mew=1.5, zorder=4, clip_on=False)
+                    if no is not None:
+                        ax.annotate(str(no), (h[1], h[2]), xytext=(-9 if df < 0 else 4, 6),
+                                    textcoords="offset points",
+                                    **{**mono, "fontsize": 9, "color": COLOURS[h[0]]})
+            txt = f"dMKR {t}\n{fmt_freq(mf)}\n{ml:.2f} dB"
+            if ml_["multi"] and ml_["marks"]:
+                txt += "\n\n" + "\n".join(f"MK{no}: {fmt_freq(df):>8} {dl:7.2f} dB"
+                                            for no, df, dl in ml_["marks"])
+            ax.text(0.70, 0.95, txt, transform=ax.transAxes, va="top",
+                    **{**mono, "color": COLOURS[t]})
         else:
             tag = "dMKR" if mode == 2 else ("CNT" if s.get("counter") else "MKR")
             mu = "dB" if mode == 2 or s.get("mrel") else unit   # REL: re. display line

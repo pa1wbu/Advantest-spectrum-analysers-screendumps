@@ -14,7 +14,7 @@ is a separate script for that: `advantest_plt.py`, see
 one: it shows information the analyser leaves out of its plot, such as the
 OBW and ACP results, and it gives a more polished picture.
 
-Current version: **0.9.47**
+Current version: **0.9.48**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support). The U4941/U4341/U4342 series should work as
@@ -26,7 +26,7 @@ well (same command set and screen as the U3641, untested).
 | R3361A / R3361B | supported (same command set and scale as the R3261; tested on an R3361A modded to B, incl. above 3 GHz) |
 | U3641 | supported (all scales and measurement functions, incl. ACP POINT and GRAPH) |
 | U4941 / U4341 / U4342 | expected to work, untested: same GPIB commands, trace format and screen as the U3641 (manual 11.9); the TYPE? name is used for the label and file name |
-| R3272 | early support: traces A/B, marker, scale |
+| R3272 | early support: traces A/B, marker, scale; delta and multi-markers new in 0.9.48, not yet tested |
 
 ## Non-SCPI instruments
 
