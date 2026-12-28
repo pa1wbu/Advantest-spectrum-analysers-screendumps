@@ -26,7 +26,7 @@ well (same command set and screen as the U3641, untested).
 | R3361A / R3361B | supported (same command set and scale as the R3261; tested on an R3361A modded to B, incl. above 3 GHz) |
 | U3641 | supported (all scales and measurement functions, incl. ACP POINT and GRAPH) |
 | U4941 / U4341 / U4342 | expected to work, untested: same GPIB commands, trace format and screen as the U3641 (manual 11.9); the TYPE? name is used for the label and file name |
-| R3272 | early support: traces A/B, marker, scale; delta and multi-markers (0.9.49, drawing checked against a real R3272 trace) |
+| R3272 | early support: traces A/B, marker, scale; delta and multi-markers (tested by Jan PA0JMY) |
 
 The model is recognised automatically, at any GPIB address. The R3261 and
 R3361 can't be told apart over GPIB, so they are labelled "R3261 / R3361"

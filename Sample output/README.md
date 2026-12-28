@@ -74,5 +74,6 @@ Captured with `--single`; trace A in MAX HOLD except for the peak list.
 |------|---------------|
 | [R3272_traces_A_B.png](R3272_traces_A_B.png) | Traces A (write) and B (view), 1001 points, marker on the peak |
 | [R3272_traces_A_B.csv](R3272_traces_A_B.csv) | The CSV written with `--csv` for the same capture |
+| [R3272_delta_multi_marker.png](R3272_delta_multi_marker.png) ([CSV](R3272_delta_multi_marker.csv)) | Delta marker with multi-markers (Jan PA0JMY): reference marker on the B peak, MK1 and MK2 at ±25 kHz, and the MK list as on the R3272 screen |
 
 R3272 captures courtesy of Jan PA0JMY.
