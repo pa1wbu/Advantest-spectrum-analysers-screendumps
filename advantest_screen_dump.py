@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.49 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.50 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -63,10 +63,10 @@ Usage examples:
 
 Model (trace scale) selection, first match wins:
   --model  >  trace length (1001/501 points: R3272)  >  TYPE? "R3272"
-  >  ADDRESS_MODEL table  >  "TP?" query (the U3641, and the R3272, answer it)
+  >  "TP?" query (the U3641, and the R3272, answer it)
   >  comparison of trace and marker readout  >  R3261.
 R3261 and R3361 cannot be told apart and are shown as "R3261 / R3361"
-unless given with --model or in the address table. A warning is printed if
+unless given with --model. A warning is printed if
 the trace is more than 1.5 dB off the analyzer's own marker readout.
 With the counter on, the readout is labelled CNT (counted frequency).
 
@@ -154,7 +154,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.49"
+__version__ = "0.9.50"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -650,7 +650,14 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
     # with S2).
     s = {"probe": None, "tp": None}
     if known not in ("R3261", "R3361"):
+        # These Advantests answer a query they don't know by repeating their
+        # previous answer (R3261 TYPE? -> its CF; R3272 PLT -> 'R3272'). An old
+        # '0' or '1' left over from MN?/CN? would then look like a U3641 TP?
+        # answer, so ask CF? first: TP? answering the same means "unknown".
+        before = (try_query(sa, q, "CF?") or "").strip()
         r = try_query(sa, q, "TP?")
+        if r is not None and r.strip() == before:
+            r = None
         tp = num(r) if r is not None else None
         if tp in (0, 1):
             s["probe"], s["tp"] = "U3641", int(tp)
@@ -793,8 +800,7 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
             sa.write("TPC")
 
     # R3272 delta marker: reference and multi-markers. Recognised by TYPE? or,
-    # when the address table skipped that (Jan's R3272 at address 27), by its
-    # 1001/501-point traces
+    # when -m skipped that, by its 1001/501-point traces
     r3272 = s.get("probe") == "R3272" or any(len(v) in (1001, 501) for v in data.values())
     s["mlist"] = (read_r3272_markers(sa, q, s)
                   if r3272 and s.get("marker") and s["marker"][2] == 2 else None)
@@ -827,13 +833,6 @@ MODELS = {
     # 1001 or 501 points. Verified on a real unit at 10 dB/div.
     "R3272": {"full": lambda s: 14592, "bot": 1792, "ndiv": lambda s: 10},
 }
-
-# Fixed GPIB addresses on the bench -> model. Edit to match your bus.
-ADDRESS_MODEL = {
-    27: "R3261",
-    22: "U3641",
-}
-
 
 def near_marker(levels, i, ml, w=3):
     """Index within +-w points of i whose level is closest to the marker
@@ -876,7 +875,7 @@ def marker_error(model, s, data):
 
 
 def choose_model(s, data, address, forced=None):
-    """--model > trace length > TYPE? > address table > TP? probe > marker comparison > R3261."""
+    """--model > trace length > TYPE? > TP? probe > marker comparison > R3261."""
     npts = len(next(iter(data.values()))) if data else 701
     if forced:
         model, how = forced, "given"
@@ -884,10 +883,9 @@ def choose_model(s, data, address, forced=None):
         model, how = "R3272", f"detected from trace length ({npts} points)"
     elif s.get("probe") == "R3272":
         model, how = "R3272", "detected via TYPE? query"
-    elif address in ADDRESS_MODEL:
-        model, how = ADDRESS_MODEL[address], "address table"
     elif s.get("probe"):
-        model, how = s["probe"], "detected via TP? query"
+        model, how = s["probe"], ("no answer to TP?" if s["probe"] == "R3261"
+                                  else "detected via TP? query")
     else:
         errs = {m: marker_error(m, s, data) for m in ("R3261", "U3641")}
         if all(e is not None for e in errs.values()):
@@ -1395,8 +1393,7 @@ def main():
                    help="no GPIB: redraw a capture from a CSV written with --csv")
     p.add_argument("-r", "--resource", default=None,
                    help="full VISA resource name instead of GPIB0::<address>::INSTR "
-                        "(other board, other adapter); address is still used for "
-                        "the ADDRESS_MODEL table")
+                        "(other board, other adapter)")
     p.add_argument("--backend", default="",
                    help='pyvisa backend, e.g. "@py" for pyvisa-py (needed for Prologix/AR488)')
     p.add_argument("-t", "--traces", default="auto",
@@ -1406,7 +1403,7 @@ def main():
     p.add_argument("-o", "--out", default=None, help="output base name (no extension)")
     p.add_argument("--title", default=None, help="text line shown under ATT")
     p.add_argument("-m", "--model", type=str.upper, choices=sorted(MODELS),
-                   help="analyzer model; default: detect from marker, then address table")
+                   help="analyzer model; default: detect it (R3261 and R3361 show as R3261 / R3361)")
     p.add_argument("--csv", action="store_true",
                    help="also write a CSV of frequency/level per trace")
     p.add_argument("--call", default=CALLSIGN, metavar="TEXT",
@@ -1471,14 +1468,14 @@ def parse_interval(text):
 
 def capture(a, traces, out):
     """One capture: read the analyser, write the PNG/PDF (and CSV)."""
-    known = a.model or ADDRESS_MODEL.get(a.address)
+    known = a.model
     s, data = acquire(a.address, "auto" if traces == "AUTO" else traces,
                       a.single, a.keep_blank, known, a.resource, a.backend)
     s["model"], how = choose_model(s, data, a.address, a.model)
     s["how"] = how
     s["ndiv"] = MODELS[s["model"]]["ndiv"](s)
     # R3261 and R3361 share the same scale, so detection can't tell them apart
-    if how not in ("given", "address table"):
+    if how != "given":
         s["model_label"] = "R3261 / R3361" if s["model"] in ("R3261", "R3361") else s["model"]
     else:
         s["model_label"] = s["model"]
