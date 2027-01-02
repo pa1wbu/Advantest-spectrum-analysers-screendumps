@@ -14,7 +14,7 @@ is a separate script for that: `advantest_plt.py`, see
 one: it shows information the analyser leaves out of its plot, such as the
 OBW and ACP results, and it gives a more polished picture.
 
-Current version: **0.9.52**
+Current version: **0.9.53**
 
 Currently supported Advantest spectrum analysers: R3261A and B, R3361A and B,
 U3641, and R3272 (early support). The U4941/U4341/U4342 series should work as

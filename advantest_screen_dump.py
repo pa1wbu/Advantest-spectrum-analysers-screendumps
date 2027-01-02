@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.52 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.53 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -156,7 +156,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.52"
+__version__ = "0.9.53"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -1418,7 +1418,7 @@ def main():
     p.add_argument("-o", "--out", default=None, help="output base name (no extension)")
     p.add_argument("--title", default=None, help="text line shown under ATT")
     p.add_argument("-m", "--model", type=str.upper, choices=sorted(MODELS),
-                   help="analyzer model; default: detect it (R3261 and R3361 show as R3261 / R3361)")
+                   help="analyzer model; default: detect it (R3261/R3361 by TYP?, e.g. R3361B)")
     p.add_argument("--csv", action="store_true",
                    help="also write a CSV of frequency/level per trace")
     p.add_argument("--call", default=CALLSIGN, metavar="TEXT",
