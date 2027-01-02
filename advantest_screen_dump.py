@@ -27,7 +27,7 @@
 
 """
 advantest_screen_dump.py - "screen plot" of an Advantest spectrum analyzer over GPIB,
-version 0.9.51 (see __version__ below; it is also written into every PNG and CSV),
+version 0.9.52 (see __version__ below; it is also written into every PNG and CSV),
 using only normal controller-side queries (works with a Keysight 82357B).
 
 Tested on:  R3261 (should cover the R3261/R3361 series)
@@ -64,8 +64,9 @@ Usage examples:
 Model (trace scale) selection, first match wins:
   --model  >  trace length (1001/501 points: R3272)  >  TYPE? "R3272"
   >  "TP?" query (only the U3641 family answers it)
+  >  "TYP?" query (R3261 or R3361, e.g. "R3361B"; tested on firmware E20)
   >  comparison of trace and marker readout  >  R3261.
-R3261 and R3361 cannot be told apart and are shown as "R3261 / R3361"
+An R3261/R3361 that gives no usable answer to TYP? is shown as "R3261 / R3361"
 unless given with --model. A warning is printed if
 the trace is more than 1.5 dB off the analyzer's own marker readout.
 With the counter on, the readout is labelled CNT (counted frequency).
@@ -155,7 +156,7 @@ Notes from testing on a real R3261, U3641 and R3272:
   - All models are drawn in the same colours (A yellow, B blue, display line
     dotted green), whatever the analyzer itself uses.
 """
-__version__ = "0.9.51"
+__version__ = "0.9.52"
 SCRIPT = "advantest_screen_dump.py"
 # Shown in the bottom right corner of every plot; change it to your own
 # callsign or name, or override with --call ("" leaves it out).
@@ -678,6 +679,14 @@ def _acquire(sa, q, traces, single, keep_blank=False, known=None):
                 s["probe"] = "R3272"
             elif known is None:
                 s["probe"] = "R3261"
+                # TYP? (found in ShadowStacker's EasyATE notes) names the
+                # exact model: 'R3261B', 'R3361B'. Anything that isn't such a name
+                # is an echo or an unknown command, and then it stays "R3261 / R3361"
+                r = (try_query(sa, q, "TYP?") or "").strip()
+                if re.fullmatch(r"R3[23]61[A-Z]?", r):
+                    s["probe"], s["typename"] = r[:5], r
+                else:
+                    sa.write("S2")
 
     s.update({
         "cf": num(q("CF?")),
@@ -879,7 +888,7 @@ def marker_error(model, s, data):
 
 
 def choose_model(s, data, address, forced=None):
-    """--model > trace length > TYPE? > TP? probe > marker comparison > R3261."""
+    """--model > trace length > TYPE? > TP? probe > TYP? > marker comparison > R3261."""
     npts = len(next(iter(data.values()))) if data else 701
     if forced:
         model, how = forced, "given"
@@ -887,6 +896,8 @@ def choose_model(s, data, address, forced=None):
         model, how = "R3272", f"detected from trace length ({npts} points)"
     elif s.get("probe") == "R3272":
         model, how = "R3272", "detected via TYPE? query"
+    elif s.get("probe") in ("R3261", "R3361") and s.get("typename"):
+        model, how = s["probe"], "detected via TYP? query"
     elif s.get("probe"):
         model, how = s["probe"], ("no answer to TP?" if s["probe"] == "R3261"
                                   else "detected via TP? query")
@@ -1478,13 +1489,13 @@ def capture(a, traces, out):
     s["model"], how = choose_model(s, data, a.address, a.model)
     s["how"] = how
     s["ndiv"] = MODELS[s["model"]]["ndiv"](s)
-    # R3261 and R3361 share the same scale, so detection can't tell them apart
+    # R3261 and R3361 share the same scale; without TYP? they can't be told apart
     if how != "given":
         s["model_label"] = "R3261 / R3361" if s["model"] in ("R3261", "R3361") else s["model"]
     else:
         s["model_label"] = s["model"]
-    if s["model"] == "U3641" and s.get("typename"):
-        s["model_label"] = s["typename"]          # e.g. U4941, U4341N
+    if s["model"] in ("U3641", "R3261", "R3361") and s.get("typename"):
+        s["model_label"] = s["typename"]          # e.g. U4941, U4341N, R3361B
     # default file name starts with the model, e.g. U3641_20261208_144012.png
     s["captured"] = time.strftime("%Y-%m-%d %H:%M:%S")
     name = s["model_label"] if s.get("typename") else s["model"]
@@ -1492,7 +1503,7 @@ def capture(a, traces, out):
     render(s, data, base, a.title, not a.no_brand, a.csv, a.call,
            "light" if a.light else "dark", a.format)
     saved = f"{base}.{a.format}" + (f" and {base}.csv" if a.csv else "")
-    print(f"{SCRIPT} {__version__}: saved {saved}  (traces {''.join(data)}, {s['model_label'] + ' (U3641 family)' if s.get('typename') and s['typename'] != 'U3641' else s['model']} - {how})")
+    print(f"{SCRIPT} {__version__}: saved {saved}  (traces {''.join(data)}, {s['model_label'] + ' (U3641 family)' if s['model'] == 'U3641' and s['model_label'] != 'U3641' else s['model_label']} - {how})")
 
 
 def repeat_captures(a, traces, n, interval):
